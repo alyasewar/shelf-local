@@ -1,0 +1,135 @@
+import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import type { Asset, Decision, DuplicateGroup } from "./api";
+export type Item = Omit<Asset, "kind"> & {
+  kind: "image" | "video" | "file";
+  print: boolean;
+  screenshot: boolean;
+};
+export type Job = {
+  id: number;
+  kind: string;
+  root: string;
+  status: string;
+  current: number;
+  errors: number;
+  detail: string;
+};
+export type Overview = {
+  total: number;
+  bytes: number;
+  candidates: number;
+  candidate_bytes: number;
+  prints: number;
+  cache_bytes: number;
+  folders: { path: string; bytes: number; count: number }[];
+  sources: { id: number; root: string; volume: string }[];
+  jobs: Job[];
+};
+export type Browse = {
+  q: string;
+  folder: string;
+  kind: string;
+  decision: string;
+  print: boolean;
+  screenshot: boolean;
+  tag: string;
+  sort: string;
+  offset: number;
+};
+export type Edit = {
+  ids: number[];
+  decision?: Decision;
+  print?: boolean;
+  screenshot?: boolean;
+  tag?: string;
+  category?: string;
+  remove?: boolean;
+};
+export type ActionPlan = {
+  id: number;
+  operation: string;
+  bytes: number;
+  files: {
+    id: number;
+    path: string;
+    size: number;
+    fingerprint: string;
+    decision: string;
+    print: boolean;
+    paired: boolean;
+  }[];
+};
+export const overview = () => invoke<Overview>("work_overview");
+export const browse = (filter: Browse) =>
+  invoke<{ items: Item[]; total: number }>("work_browse", { filter });
+export const editItems = (edit: Edit) => invoke<void>("work_edit", { edit });
+export const undo = () => invoke<void>("work_undo");
+export const start = (kind: string, path: string) =>
+  invoke<number>("work_start", { kind, path });
+export const control = (id: number, action: string) =>
+  invoke<void>("work_control", { id, action });
+export const duplicates = () => invoke<DuplicateGroup[]>("work_duplicates");
+export const relink = (sourceId: number, path: string) =>
+  invoke<void>("work_relink", { sourceId, path });
+export const plan = (ids: number[], operation: string) =>
+  invoke<ActionPlan>("work_plan", { ids, operation });
+export const execute = (planId: number, destination?: string) =>
+  invoke<number>("work_execute", { planId, destination });
+export const exportList = (ids: number[], path: string) =>
+  invoke<void>("work_export_list", { ids, path });
+export const results = (jobId: number) =>
+  invoke<{ path: string; outcome: string; success: boolean }[]>(
+    "work_results",
+    { jobId },
+  );
+
+// A single UI queue prevents offscreen thumbnails from flooding native decoding.
+const pending: {
+  id: number;
+  large: boolean;
+  resolve: (v: string) => void;
+  reject: (e: unknown) => void;
+  signal: AbortSignal;
+}[] = [];
+let running = false;
+let visible = true;
+export function setPreviewVisible(value: boolean) {
+  visible = value;
+  void invoke("work_visible", { visible: value }).catch(() => {});
+  if (value) void drain();
+}
+async function drain() {
+  if (running || !visible) return;
+  running = true;
+  try {
+    while (pending.length && visible) {
+      const task = pending.shift()!;
+      if (task.signal.aborted) continue;
+      try {
+        const path = await invoke<string>("work_preview", {
+          id: task.id,
+          large: task.large,
+        });
+        if (!task.signal.aborted) task.resolve(convertFileSrc(path));
+      } catch (e) {
+        if (!task.signal.aborted) task.reject(e);
+      }
+    }
+  } finally {
+    running = false;
+  }
+}
+export function preview(
+  id: number,
+  large: boolean,
+  signal: AbortSignal,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const task = { id, large, signal, resolve, reject };
+    if (large) pending.unshift(task);
+    else pending.push(task);
+    void drain();
+  });
+}
+export const originalForPlayback = (id: number) =>
+  invoke<string>("work_playback", { id }).then(convertFileSrc);
