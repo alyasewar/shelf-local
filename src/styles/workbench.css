@@ -1,24 +1,29 @@
 /* Shelf — library, triage deck, space dashboard, print tray. */
 :root {
-  --bg: #f4f2ee;
-  --paper: #ffffff;
-  --ink: #17171b;
-  --ink-2: #55555e;
-  --ink-3: #8f8f98;
-  --line: #e6e3dd;
-  --line-2: #d8d4cc;
-  --accent: #ff5a1f;
-  --accent-soft: #ffe7dc;
-  --keep: #15a05f;
-  --maybe: #e3a008;
-  --dispose: #e5484d;
-  --print: #2f6df6;
-  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
-  --sans: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
-  --radius: 14px;
-  --shadow: 0 1px 2px rgb(20 18 14 / 0.05), 0 8px 24px -12px rgb(20 18 14 / 0.18);
-  --shadow-lg: 0 30px 80px -30px rgb(20 18 14 / 0.45), 0 2px 6px rgb(20 18 14 / 0.06);
-  color-scheme: light;
+  --bg: #0f1116;
+  --rail: #0c0e13;
+  --surface: #14171f;
+  --paper: #191d27;
+  --solid: #1e2330;
+  --ink: #f1f3f8;
+  --ink-2: #a9b1c2;
+  --ink-3: #768096;
+  --line: #232836;
+  --line-2: #31384b;
+  --accent: #4c8bf5;
+  --accent-hi: #6da3ff;
+  --accent-soft: #1a2740;
+  --keep: #34d399;
+  --maybe: #f5bc42;
+  --dispose: #f45c6c;
+  --print: #4c8bf5;
+  --serif: "Uncut Sans", system-ui, -apple-system, sans-serif;
+  --sans: "Uncut Sans", system-ui, -apple-system, sans-serif;
+  --mono: "Maple Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --radius: 10px;
+  --shadow: none;
+  --shadow-lg: 0 24px 64px -16px rgb(0 0 0 / 0.72);
+  color-scheme: dark;
 }
 * {
   box-sizing: border-box;
@@ -83,7 +88,7 @@ kbd {
   gap: 18px;
   padding: 18px 12px 14px;
   border-right: 1px solid var(--line);
-  background: #efece6;
+  background: transparent;
   overflow-y: auto;
 }
 .sh-brand {
@@ -91,7 +96,7 @@ kbd {
   align-items: center;
   gap: 9px;
   padding: 2px 8px 4px;
-  font: 400 27px/1 var(--serif);
+  font: 620 27px/1 var(--serif);
   letter-spacing: -0.01em;
 }
 .sh-brand small {
@@ -162,7 +167,7 @@ kbd {
 }
 .sh-nav button:hover,
 .sh-folder:hover {
-  background: rgb(0 0 0 / 0.045);
+  background: rgb(255 255 255 / 0.06);
 }
 .sh-nav button.on {
   background: var(--paper);
@@ -174,7 +179,7 @@ kbd {
 }
 .sh-folder.on {
   color: var(--ink);
-  background: rgb(0 0 0 / 0.06);
+  background: rgb(255 255 255 / 0.09);
 }
 .sh-rail-block {
   display: grid;
@@ -214,7 +219,7 @@ kbd {
 .sh-tagcloud button.on {
   border-color: var(--ink);
   background: var(--ink);
-  color: #fff;
+  color: #121516;
 }
 .sh-tagcloud i,
 .sh-chips i,
@@ -239,7 +244,7 @@ kbd {
   font-size: 13px;
 }
 .sh-foot-link:hover {
-  background: rgb(0 0 0 / 0.045);
+  background: rgb(255 255 255 / 0.06);
 }
 .sh-rail-foot p {
   display: flex;
@@ -306,12 +311,12 @@ kbd {
   color: var(--ink-2);
 }
 .sh-icon:hover {
-  background: rgb(0 0 0 / 0.06);
+  background: rgb(255 255 255 / 0.09);
 }
 .sh-icon.light {
   color: #fff;
-  background: rgb(255 255 255 / 0.16);
-  backdrop-filter: blur(8px);
+  background: #232836;
+  border: 1px solid #343c50;
 }
 .sh-solid,
 .sh-ghost,
@@ -331,10 +336,10 @@ kbd {
 }
 .sh-solid {
   background: var(--ink);
-  color: #fff;
+  color: #121516;
 }
 .sh-solid:hover:not(:disabled) {
-  background: #000;
+  background: #fff;
   transform: translateY(-1px);
 }
 .sh-ghost {
@@ -354,7 +359,7 @@ kbd {
 }
 .sh-danger {
   background: var(--dispose);
-  color: #fff;
+  color: #121516;
 }
 .sh-link {
   color: var(--accent);
@@ -373,305 +378,11 @@ kbd {
   margin: 14px 0;
   padding: 10px 14px;
   border-radius: 10px;
-  background: #fdecec;
-  color: #a2282c;
+  background: rgb(255 107 102 / 0.16);
+  color: #ffb3b0;
 }
 .sh-error-text {
   color: var(--dispose);
-}
-
-/* ---------- library hero ---------- */
-.sh-hero {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 46px 0 18px;
-}
-.sh-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line-2);
-  color: var(--ink-3);
-}
-.sh-search:focus-within {
-  border-bottom-color: var(--ink);
-}
-.sh-search:focus-within::after {
-  content: "";
-  position: absolute;
-  inset: -40px 20% auto;
-  height: 120px;
-  z-index: -1;
-  background: radial-gradient(
-    closest-side,
-    rgb(255 120 60 / 0.22),
-    transparent
-  );
-  filter: blur(10px);
-}
-.sh-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  font: italic 400 clamp(34px, 4.4vw, 54px) / 1.1 var(--serif);
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-.sh-search input::placeholder {
-  color: #b9b4ab;
-}
-.sh-hero-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 14px;
-  color: var(--ink-3);
-  font-size: 13px;
-}
-.sh-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  max-width: 1100px;
-  margin: 0 auto 10px;
-  padding: 10px 0;
-  background: linear-gradient(var(--bg) 70%, rgb(244 242 238 / 0));
-}
-.sh-toolbar-end {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.sh-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.sh-chips button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 13px;
-  border-radius: 999px;
-  border: 1px solid var(--line-2);
-  background: var(--paper);
-  font-size: 13px;
-  font-weight: 520;
-  color: var(--ink-2);
-}
-.sh-chips button.on {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: #fff;
-}
-.sh-chips button.tag.on {
-  background: var(--paper);
-  color: var(--ink);
-}
-.sh-seg {
-  display: flex;
-  padding: 3px;
-  border-radius: 999px;
-  background: #e8e4dd;
-}
-.sh-seg button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 11px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 520;
-  color: var(--ink-2);
-}
-.sh-seg button.on {
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
-}
-.sh-seg i,
-.sh-bulk i,
-.sh-progress i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink-3);
-}
-i.keep {
-  background: var(--keep) !important;
-}
-i.maybe {
-  background: var(--maybe) !important;
-}
-i.dispose {
-  background: var(--dispose) !important;
-}
-.sh-toolbar select,
-.sh-panel select {
-  height: 32px;
-  padding: 0 28px 0 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  background: var(--paper)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2355555e' stroke-width='1.5'/%3E%3C/svg%3E")
-    no-repeat right 11px center;
-  appearance: none;
-  font-size: 13px;
-}
-
-/* ---------- masonry ---------- */
-.sh-masonry {
-  max-width: 1100px;
-  margin: 0 auto;
-  columns: 4 220px;
-  column-gap: 16px;
-}
-.sh-card {
-  position: relative;
-  break-inside: avoid;
-  margin-bottom: 18px;
-  animation: sh-in 0.35s both;
-}
-@keyframes sh-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-.sh-card-main {
-  display: block;
-  width: 100%;
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: var(--paper);
-  box-shadow: var(--shadow);
-  transition:
-    transform 0.18s,
-    box-shadow 0.18s;
-}
-.sh-card:hover .sh-card-main {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lg);
-}
-.sh-card.focused .sh-card-main {
-  box-shadow:
-    0 0 0 2px var(--accent),
-    var(--shadow-lg);
-}
-.sh-card.selected .sh-card-main {
-  box-shadow:
-    0 0 0 3px var(--ink),
-    var(--shadow);
-  transform: scale(0.97);
-}
-.sh-card.d-dispose .sh-preview img {
-  filter: saturate(0.4);
-  opacity: 0.7;
-}
-.sh-tick {
-  position: absolute;
-  top: 9px;
-  left: 9px;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 1.5px solid rgb(255 255 255 / 0.9);
-  background: rgb(0 0 0 / 0.18);
-  backdrop-filter: blur(6px);
-  color: transparent;
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity 0.12s;
-}
-.sh-tick input {
-  position: absolute;
-  opacity: 0;
-  inset: 0;
-  margin: 0;
-  cursor: pointer;
-}
-.sh-card:hover .sh-tick,
-.sh-card.selected .sh-tick,
-.sh-app:has(.sh-bulk) .sh-tick {
-  opacity: 1;
-}
-.sh-card.selected .sh-tick {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #fff;
-}
-.sh-flags {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  display: flex;
-  gap: 4px;
-  pointer-events: none;
-}
-.sh-flags span {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.92);
-  backdrop-filter: blur(6px);
-  font-size: 11px;
-  font-weight: 600;
-}
-.sh-flags .print {
-  padding: 0 6px;
-  background: var(--print);
-  color: #fff;
-}
-.sh-flags .keep {
-  color: var(--keep);
-}
-.sh-flags .maybe {
-  color: #a87400;
-}
-.sh-flags .dispose {
-  background: var(--dispose);
-  color: #fff;
-}
-.sh-caption {
-  padding: 8px 3px 0;
-}
-.sh-caption strong {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 560;
-  font-size: 13px;
-}
-.sh-caption span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-.sh-caption i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-.sh-caption i:last-of-type {
-  margin-right: 3px;
 }
 
 /* ---------- preview ---------- */
@@ -680,7 +391,7 @@ i.dispose {
   width: 100%;
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  background: #ebe7e0;
+  background: rgb(255 255 255 / 0.05);
 }
 .sh-preview img {
   display: block;
@@ -710,7 +421,7 @@ i.dispose {
   text-align: center;
 }
 .sh-placeholder b {
-  font: 400 34px/1 var(--serif);
+  font: 620 34px/1 var(--serif);
   color: var(--ink-2);
 }
 .sh-placeholder small {
@@ -728,7 +439,8 @@ i.dispose {
   padding: 0 7px;
   border-radius: 999px;
   background: rgb(0 0 0 / 0.55);
-  backdrop-filter: blur(6px);
+  background: #1a1e28;
+  border: 1px solid var(--line-2);
   color: #fff;
   font-size: 10.5px;
   font-weight: 600;
@@ -758,7 +470,7 @@ i.dispose {
 }
 .sh-empty.big h2 {
   margin: 10px 0 0;
-  font: 400 36px/1.1 var(--serif);
+  font: 620 36px/1.1 var(--serif);
   color: var(--ink);
 }
 .sh-empty.big p {
@@ -806,7 +518,7 @@ i.dispose {
 }
 .sh-head h1 {
   margin: 0;
-  font: 400 44px/1 var(--serif);
+  font: 620 44px/1 var(--serif);
   letter-spacing: -0.015em;
 }
 .sh-head h1 em {
@@ -828,7 +540,7 @@ i.dispose {
   padding-bottom: 24px;
   background: radial-gradient(
       60% 50% at 50% 55%,
-      rgb(255 255 255 / 0.9),
+      rgb(255 255 255 / 0.05),
       transparent
     ),
     var(--bg);
@@ -862,7 +574,7 @@ i.dispose {
   color: var(--ink-2);
 }
 .sh-progress strong {
-  font: 400 30px/1 var(--serif);
+  font: 620 30px/1 var(--serif);
   color: var(--ink);
 }
 .sh-progress span {
@@ -1023,8 +735,8 @@ i.dispose {
   height: 22px;
   padding: 0 9px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.18);
-  backdrop-filter: blur(8px);
+  background: #222735;
+  border: 1px solid var(--line-2);
   color: #fff !important;
   font-size: 11px !important;
   font-weight: 600;
@@ -1065,7 +777,7 @@ i.dispose {
 }
 .sh-round.small.on {
   background: var(--print);
-  color: #fff;
+  color: #121516;
 }
 .sh-round.dispose {
   width: 70px;
@@ -1134,7 +846,7 @@ i.dispose {
 }
 .sh-triage-done h2 {
   margin: 10px 0 0;
-  font: 400 38px/1.1 var(--serif);
+  font: 620 38px/1.1 var(--serif);
 }
 .sh-triage-done p {
   margin: 0 0 14px;
@@ -1147,7 +859,7 @@ i.dispose {
   height: 70px;
   border-radius: 50%;
   background: var(--keep);
-  color: #fff;
+  color: #121516;
   box-shadow: 0 12px 30px -10px rgb(21 160 95 / 0.6);
 }
 
@@ -1175,7 +887,7 @@ i.dispose {
   letter-spacing: 0.08em;
 }
 .sh-stats strong {
-  font: 400 38px/1.05 var(--serif);
+  font: 620 38px/1.05 var(--serif);
   font-variant-numeric: tabular-nums;
 }
 .sh-stats small {
@@ -1183,7 +895,7 @@ i.dispose {
 }
 .sh-stats .accent {
   background: var(--ink);
-  color: #fff;
+  color: #121516;
 }
 .sh-stats .accent strong {
   color: var(--accent);
@@ -1221,7 +933,7 @@ i.dispose {
 }
 .sh-panel-head h2 {
   margin: 0;
-  font: 400 24px/1.1 var(--serif);
+  font: 620 24px/1.1 var(--serif);
 }
 .sh-panel-head h2 em {
   color: var(--ink-3);
@@ -1256,11 +968,11 @@ i.dispose {
   inset: 0 auto 0 0;
   z-index: -1;
   border-radius: 8px;
-  background: linear-gradient(90deg, #ffe2d4, #ffd0ba);
+  background: rgb(255 122 69 / 0.28);
 }
 .sh-bar:hover i,
 .sh-bar.on i {
-  background: linear-gradient(90deg, #ffc6ab, #ffa982);
+  background: rgb(255 122 69 / 0.55);
 }
 .sh-mini-grid {
   display: grid;
@@ -1357,7 +1069,7 @@ i.dispose {
   color: var(--keep);
 }
 .sh-dec.maybe {
-  color: #a87400;
+  color: var(--maybe);
 }
 .sh-dec.dispose {
   color: var(--dispose);
@@ -1454,7 +1166,7 @@ i.dispose {
   padding: 10px 10px 0;
   background: #fff;
   box-shadow:
-    0 1px 1px rgb(0 0 0 / 0.06),
+    0 1px 1px rgb(255 255 255 / 0.09),
     0 18px 30px -18px rgb(30 20 10 / 0.45);
   transform: rotate(var(--tilt));
   transition: transform 0.2s;
@@ -1497,19 +1209,18 @@ i.dispose {
 }
 .sh-inspector {
   position: fixed;
-  top: 12px;
-  right: 12px;
-  bottom: 12px;
+  top: 0;
+  right: 0;
+  bottom: 0;
   z-index: 21;
-  width: min(420px, calc(100vw - 24px));
+  width: min(400px, 100vw);
   overflow-y: auto;
-  padding: 14px 18px 18px;
-  border: 1px solid rgb(255 255 255 / 0.7);
-  border-radius: 20px;
-  background: rgb(252 251 249 / 0.88);
-  backdrop-filter: blur(24px) saturate(1.4);
+  padding: 16px 18px 22px;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: #101319;
   box-shadow: var(--shadow-lg);
-  animation: sh-slide 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  animation: sh-slide 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) both;
 }
 @keyframes sh-slide {
   from {
@@ -1563,12 +1274,13 @@ i.dispose {
   padding: 0 14px;
   border-radius: 999px;
   background: #fff;
+  color: #0f1116;
   font-weight: 600;
   font-size: 13px;
 }
 .sh-inspector h3 {
   margin: 14px 0 2px;
-  font: 400 26px/1.1 var(--serif);
+  font: 620 26px/1.1 var(--serif);
   word-break: break-word;
 }
 .sh-path {
@@ -1595,17 +1307,17 @@ i.dispose {
 .sh-decide .keep.on {
   background: var(--keep);
   border-color: var(--keep);
-  color: #fff;
+  color: #121516;
 }
 .sh-decide .maybe.on {
   background: var(--maybe);
   border-color: var(--maybe);
-  color: #fff;
+  color: #121516;
 }
 .sh-decide .dispose.on {
   background: var(--dispose);
   border-color: var(--dispose);
-  color: #fff;
+  color: #121516;
 }
 .sh-decide .clear {
   color: var(--ink-3);
@@ -1734,8 +1446,9 @@ i.dispose {
   gap: 2px;
   padding: 6px;
   border-radius: 999px;
-  background: rgb(23 23 27 / 0.94);
-  backdrop-filter: blur(16px);
+  background: rgb(52 58 59 / 0.96);
+  background: #171b24;
+  border: 1px solid var(--line-2);
   color: #fff;
   box-shadow: 0 20px 50px -14px rgb(0 0 0 / 0.55);
   transform: translateX(-50%);
@@ -1776,10 +1489,10 @@ i.dispose {
 }
 .sh-bulk .hot {
   background: var(--accent);
-  color: #fff;
+  color: #ffffff;
 }
 .sh-bulk .hot:hover:not(:disabled) {
-  background: #ff6d38 !important;
+  background: var(--accent-hi) !important;
 }
 .sh-bulk-sep {
   width: 1px;
@@ -1836,8 +1549,8 @@ i.dispose {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgb(20 18 14 / 0.35);
-  backdrop-filter: blur(4px);
+  background: rgb(5 8 8 / 0.66);
+  background: rgb(8 10 14 / 0.72);
   animation: sh-fade 0.15s both;
 }
 .sh-dialog {
@@ -1865,7 +1578,7 @@ i.dispose {
   gap: 10px;
 }
 .sh-manifest-total strong {
-  font: 400 32px/1 var(--serif);
+  font: 620 32px/1 var(--serif);
   color: var(--ink);
 }
 .sh-manifest {
@@ -2005,11 +1718,11 @@ i.dispose {
 }
 .wb-advanced h1 {
   margin: 20px 0 4px;
-  font: 400 44px/1 var(--serif);
+  font: 620 44px/1 var(--serif);
 }
 .wb-advanced h2 {
   margin: 0 0 4px;
-  font: 400 24px/1.1 var(--serif);
+  font: 620 24px/1.1 var(--serif);
 }
 .wb-advanced > p,
 .wb-advanced section p {
@@ -2055,7 +1768,9 @@ i.dispose {
 .wb-advanced pre {
   padding: 14px;
   border-radius: 12px;
-  background: var(--ink);
+  background: #0b0d12;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
   color: #e8e8ec;
   font-size: 12px;
   white-space: pre-wrap;
@@ -2063,8 +1778,8 @@ i.dispose {
 .wb-error {
   padding: 10px 14px;
   border-radius: 10px;
-  background: #fdecec;
-  color: #a2282c;
+  background: rgb(255 107 102 / 0.16);
+  color: #ffb3b0;
 }
 
 /* ---------- narrow windows ---------- */

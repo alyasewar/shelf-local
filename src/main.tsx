@@ -10,9 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Workbench } from "./Workbench";
-import "@fontsource-variable/inter";
-import "@fontsource/instrument-serif/400.css";
-import "@fontsource/instrument-serif/400-italic.css";
+import "./fonts/fonts.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

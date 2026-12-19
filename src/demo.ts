@@ -98,7 +98,7 @@ let items: Item[] = seeds.map(
       year: date ? Number(date.slice(0, 4)) : null,
       folder_year: null,
       device_make: ext === "raf" || name.startsWith("DSCF") ? "FUJIFILM" : ext === "heic" ? "Apple" : null,
-      device_model: name.startsWith("DSCF") ? "X-T5" : ext === "heic" ? "iPhone 15" : null,
+      device_model: name.startsWith("DSCF") ? "X-T5" : ext === "heic" ? (index % 3 ? "iPhone 15 Pro" : "iPhone 12") : null,
       width: w || null,
       height: h || null,
       source: "fixture",
@@ -361,21 +361,26 @@ function paint(item: Item, large: boolean): Promise<string> {
     img.data[i + 2] += n;
   }
   g.putImageData(img, 0, 0);
-  return new Promise((res) =>
-    c.toBlob((b) => res(URL.createObjectURL(b!)), "image/jpeg", 0.86),
-  );
+  return Promise.resolve(c.toDataURL("image/jpeg", 0.86));
 }
 const painted = new Map<string, Promise<string>>();
 
+let printed = 0;
+let appleAsked = false;
+const queue = new Map<string, number>();
 const history: Item[][] = [];
 const folders = () => {
   const map = new Map<string, { bytes: number; count: number }>();
   for (const i of items) {
-    const top = i.folder.split("/").slice(0, 4).join("/");
-    const f = map.get(top) ?? { bytes: 0, count: 0 };
-    f.bytes += i.size;
-    f.count += 1;
-    map.set(top, f);
+    // Every ancestor up to the source root, as the Rust side reports them.
+    const bits = i.folder.split("/");
+    for (let n = R.split("/").length; n <= bits.length; n++) {
+      const path = bits.slice(0, n).join("/");
+      const f = map.get(path) ?? { bytes: 0, count: 0 };
+      f.bytes += i.size;
+      f.count += 1;
+      map.set(path, f);
+    }
   }
   return [...map].map(([path, v]) => ({ path, ...v }));
 };
@@ -404,6 +409,10 @@ mockIPC(
           candidate_bytes: items
             .filter((i) => i.decision === "dispose")
             .reduce((s, i) => s + i.size, 0),
+          cameras: [...new Map(items.filter((i) => i.kind !== "file").map((i) => [i.device_model, i])).values()]
+            .map((i) => ({ make: i.device_make ?? "", model: i.device_model ?? "", count: items.filter((x) => x.kind !== "file" && x.device_model === i.device_model).length }))
+            .sort((a, b) => b.count - a.count),
+          unread: 0,
           prints: items.filter((i) => i.print).length,
           cache_bytes: 38_400_000,
           sources: [{ id: 1, root: R, volume: "Memories (external SSD)" }],
@@ -454,8 +463,12 @@ mockIPC(
             (!f.folder || i.folder.startsWith(f.folder)) &&
             (f.kind === "all" || i.kind === f.kind) &&
             (f.decision === "all" || i.decision === f.decision) &&
+            (!f.camera ||
+              (f.camera === "-"
+                ? i.kind !== "file" && !i.device_model
+                : i.device_model === f.camera)) &&
             (!f.tag || i.tags.some((t) => t.name === f.tag)) &&
-            i.path.toLowerCase().includes(f.q.toLowerCase()),
+            `${i.path} ${i.device_make} ${i.device_model}`.toLowerCase().includes(f.q.toLowerCase()),
         );
         rows.sort(
           f.sort === "size"
@@ -497,6 +510,38 @@ mockIPC(
         );
         return;
       }
+      case "work_printers":
+        return [{ name: "Brother_DCP_T530DW", preferred: true, borderless: true }];
+      case "work_print": {
+        await new Promise((r) => setTimeout(r, 500));
+        const job = `Brother_DCP_T530DW-${++printed}`;
+        const after = Math.max(Date.now(), ...queue.values()) + 2600;
+        queue.set(job, after);
+        return job;
+      }
+      case "work_print_queue":
+        return [...queue].filter(([, t]) => t > Date.now()).map(([j]) => j);
+      case "work_print_cancel":
+        return queue.clear();
+      case "work_photos": {
+        if (p.op === "state") return { state: appleAsked ? "allowed" : "unasked" };
+        if (p.op === "ask") {
+          appleAsked = true;
+          return { state: "allowed" };
+        }
+        const shots = items.filter((i) => i.kind !== "file" && !i.screenshot);
+        const groups: [string, string, Item[]][] = [
+          ["", "All photos", shots],
+          ["f", "Favourites", shots.filter((i) => i.decision === "keep")],
+          ["l", "Lisbon", shots.filter((i) => i.folder.includes("Lisbon"))],
+          ["g", "Garden", shots.filter((i) => i.folder.includes("Garden"))],
+        ];
+        if (p.op === "albums") return { albums: groups.map(([id, name, g]) => ({ id, name, count: g.length })) };
+        const g = groups.find(([id]) => id === p.album)![2];
+        return { total: g.length, items: g.slice(p.offset, p.offset + 60).map((i) => ({ id: String(i.id), width: i.width, height: i.height, video: i.kind === "video", date: i.date_taken ?? "" })) };
+      }
+      case "work_photos_preview":
+        return paint(items.find((i) => i.id === Number(p.id))!, false);
       case "work_undo":
         if (!history.length) throw new Error("Nothing to undo");
         items = history.pop()!;

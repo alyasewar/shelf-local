@@ -11,3 +11,4 @@ src-tauri/target/
 .next/
 __pycache__/
 *.blend1
+*.tsbuildinfo

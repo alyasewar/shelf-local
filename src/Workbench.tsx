@@ -4,31 +4,39 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  Camera,
   Check,
   CircleHelp,
   Copy,
   File,
+  Columns3,
   FolderOpen,
   FolderPlus,
   HardDrive,
   Heart,
-  Image as ImageIcon,
+  Images,
   Layers,
+  LayoutGrid,
   LibraryBig,
+  List,
   ListChecks,
   Pause,
+  PieChart,
   Play,
   Plus,
   Printer,
   RotateCcw,
   Search,
   Settings2,
+  Smartphone,
   SkipForward,
   Trash2,
   Undo2,
   X,
 } from "lucide-react";
 import { AdvancedTools } from "./AdvancedTools";
+import { ApplePhotos } from "./ApplePhotos";
+import { PrintTray } from "./PrintTray";
 import {
   getStats,
   openAsset,
@@ -37,10 +45,32 @@ import {
   type LibraryStats,
 } from "./lib/api";
 import * as api from "./lib/workbench";
+import {
+  aspect,
+  bytes,
+  cameraName,
+  DECISION_LABEL,
+  isPhone,
+  Preview,
+  tagColor,
+  when,
+} from "./parts";
+import {
+  Board,
+  Crumbs,
+  Folders,
+  Home,
+  inOrder,
+  Rows,
+  Wall,
+  type Layout,
+} from "./Shelves";
 import "./styles/workbench.css";
+import "./styles/shelves.css";
+import "./styles/print.css";
 
-type View = "library" | "triage" | "space" | "print";
-const VIEWS: View[] = ["library", "triage", "space", "print"];
+type View = "home" | "library" | "triage" | "space" | "print" | "apple";
+const VIEWS: View[] = ["home", "library", "triage", "space", "print", "apple"];
 const STORE = "shelf-workbench-v2";
 const PAGE = 72;
 const empty: api.Browse = {
@@ -51,137 +81,28 @@ const empty: api.Browse = {
   print: false,
   screenshot: false,
   tag: "",
+  camera: "",
   sort: "date",
   offset: 0,
 };
-function remembered(): { view: View; filter: api.Browse } {
+const LAYOUTS: Layout[] = ["wall", "list", "board"];
+function remembered(): { view: View; layout: Layout; filter: api.Browse } {
+  const qs = new URLSearchParams(window.location.search);
+  const qView = qs.get("view") as View | null;
   try {
     const v = JSON.parse(localStorage.getItem(STORE) || "{}");
     return {
-      view: VIEWS.includes(v.view) ? v.view : "library",
+      view: qView && VIEWS.includes(qView) ? qView : VIEWS.includes(v.view) ? v.view : "home",
+      layout: LAYOUTS.includes(v.layout) ? v.layout : "wall",
       filter: { ...empty, ...v.filter, offset: 0 },
     };
   } catch {
-    return { view: "library", filter: empty };
+    return {
+      view: qView && VIEWS.includes(qView) ? qView : "home",
+      layout: "wall",
+      filter: empty,
+    };
   }
-}
-
-export function bytes(n: number) {
-  if (n < 1000) return `${n} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let i = -1;
-  do {
-    n /= 1000;
-    i++;
-  } while (n >= 1000 && i < 3);
-  return `${n.toFixed(n < 10 ? 1 : 0)} ${units[i]}`;
-}
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-function when(d: string | null) {
-  if (!d) return "Date unknown";
-  const [y, m, day] = d.slice(0, 10).split("-").map(Number);
-  if (!y) return "Date unknown";
-  return `${day} ${MONTHS[m - 1]} ${y}`;
-}
-const TAG_COLORS = [
-  "#ff5a1f",
-  "#2f6df6",
-  "#16a36a",
-  "#e0a100",
-  "#9b5cf5",
-  "#e2468f",
-  "#0ea5a4",
-  "#6b7280",
-];
-export function tagColor(name: string) {
-  let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return TAG_COLORS[h % TAG_COLORS.length];
-}
-const DECISION_LABEL: Record<string, string> = {
-  "": "Unreviewed",
-  keep: "Keep",
-  maybe: "Maybe",
-  dispose: "Delete candidate",
-};
-function aspect(i: Pick<api.Item, "width" | "height" | "kind" | "screenshot">) {
-  if (i.width && i.height)
-    return Math.max(0.62, Math.min(2, i.width / i.height));
-  if (i.screenshot) return 0.62;
-  if (i.kind === "file") return 1.25;
-  return 1.33;
-}
-
-type PreviewItem = Pick<
-  api.Item,
-  "id" | "kind" | "name" | "mtime" | "size" | "ext"
->;
-function Preview({
-  item,
-  large = false,
-  ratio,
-}: {
-  item: PreviewItem;
-  large?: boolean;
-  ratio?: number;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [src, setSrc] = useState("");
-  const [error, setError] = useState("");
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const observer = new IntersectionObserver(([e]) =>
-      setVisible(e.isIntersecting),
-    );
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    setSrc("");
-    setError("");
-    if (!visible || item.kind === "file") return;
-    const c = new AbortController();
-    api
-      .preview(item.id, large, c.signal)
-      .then(setSrc, (e) => setError(String(e)));
-    return () => c.abort();
-  }, [item.id, item.mtime, item.size, item.kind, large, visible]);
-  return (
-    <div
-      className={`sh-preview ${large ? "large" : ""} ${src ? "ready" : ""}`}
-      ref={ref}
-      style={ratio ? { aspectRatio: String(ratio) } : undefined}
-    >
-      {src ? (
-        <img src={src} alt={item.name} draggable={false} />
-      ) : (
-        <div className="sh-placeholder">
-          {item.kind === "file" ? (
-            <b>{(item.ext || "file").slice(0, 4).toUpperCase()}</b>
-          ) : item.kind === "video" ? (
-            <Play size={20} />
-          ) : (
-            <ImageIcon size={20} />
-          )}
-          <span>
-            {error
-              ? "No preview"
-              : item.kind === "file"
-                ? "Document"
-                : visible
-                  ? "Preparing…"
-                  : ""}
-          </span>
-          {large && error && <small>{error}</small>}
-        </div>
-      )}
-      {item.kind === "video" && (
-        <span className="sh-video">
-          <Play size={10} fill="currentColor" /> Video
-        </span>
-      )}
-    </div>
-  );
 }
 
 function JobRow({
@@ -198,6 +119,8 @@ function JobRow({
       ? "Folder inventory"
       : job.kind === "duplicates"
         ? "Exact duplicates"
+        : job.kind === "details"
+          ? "Cameras and dates"
         : "File operation";
   return (
     <div className={`sh-job ${job.status}`}>
@@ -234,93 +157,6 @@ function JobRow({
           <button onClick={() => onResults(job.id)}>Details</button>
         )}
       </div>
-    </div>
-  );
-}
-
-function Card({
-  item,
-  focused,
-  selected,
-  onOpen,
-  onSelect,
-}: {
-  item: api.Item;
-  focused: boolean;
-  selected: boolean;
-  onOpen: () => void;
-  onSelect: (on: boolean, range: boolean) => void;
-}) {
-  return (
-    <article
-      className={`sh-card ${focused ? "focused" : ""} ${selected ? "selected" : ""} d-${item.decision || "none"}`}
-    >
-      <button
-        className="sh-card-main"
-        onClick={(e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey)
-            onSelect(!selected, e.shiftKey);
-          else onOpen();
-        }}
-      >
-        <Preview item={item} ratio={aspect(item)} />
-      </button>
-      <label className="sh-tick" aria-label={`Select ${item.name}`}>
-        <input
-          type="checkbox"
-          checked={selected}
-          onChange={(e) => onSelect(e.target.checked, false)}
-        />
-        <Check size={12} strokeWidth={3} />
-      </label>
-      <div className="sh-flags">
-        {item.print && (
-          <span className="print" title="In print tray">
-            <Printer size={11} />
-          </span>
-        )}
-        {item.decision && (
-          <span className={item.decision}>{DECISION_LABEL[item.decision]}</span>
-        )}
-      </div>
-      <div className="sh-caption">
-        <strong title={item.name}>{item.name}</strong>
-        <span>
-          {item.tags.slice(0, 2).map((t) => (
-            <i key={t.name} style={{ background: tagColor(t.name) }} />
-          ))}
-          {bytes(item.size)} · {when(item.date_taken)}
-        </span>
-      </div>
-    </article>
-  );
-}
-
-function Masonry({
-  items,
-  focus,
-  selected,
-  onOpen,
-  onSelect,
-}: {
-  items: api.Item[];
-  focus: number | null;
-  selected: number[];
-  onOpen: (id: number) => void;
-  onSelect: (id: number, on: boolean, range: boolean) => void;
-}) {
-  return (
-    <div className="sh-masonry">
-      {items.map((i) => (
-        <Card
-          key={i.id}
-          item={i}
-          focused={focus === i.id}
-          selected={selected.includes(i.id)}
-          onOpen={() => onOpen(i.id)}
-          onSelect={(on, range) => onSelect(i.id, on, range)}
-        />
-      ))}
     </div>
   );
 }
@@ -619,6 +455,7 @@ function Triage({
 export function Workbench() {
   const initial = useMemo(remembered, []);
   const [view, setView] = useState<View>(initial.view);
+  const [layout, setLayout] = useState<Layout>(initial.layout);
   const [filter, setFilter] = useState(initial.filter);
   const [focus, setFocus] = useState<number | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -628,6 +465,8 @@ export function Workbench() {
   const [busy, setBusy] = useState(false);
   const [tag, setTag] = useState("");
   const [tagOpen, setTagOpen] = useState(false);
+  const [tagSearch, setTagSearch] = useState("");
+  const [camerasExpanded, setCamerasExpanded] = useState(false);
   const [manifest, setManifest] = useState<api.ActionPlan | null>(null);
   const [destination, setDestination] = useState("");
   const [playback, setPlayback] = useState("");
@@ -653,7 +492,9 @@ export function Workbench() {
     queryFn: () => getStats().catch(() => null),
   });
   const effective: api.Browse =
-    view === "print"
+    view === "home" || view === "apple"
+      ? empty
+      : view === "print"
       ? { ...empty, print: true, kind: "image", offset: filter.offset }
       : view === "triage"
         ? { ...filter, decision: "", print: false, offset: 0 }
@@ -675,7 +516,13 @@ export function Workbench() {
     queryFn: api.duplicates,
     enabled: view === "space",
   });
-  const items = page.data?.items ?? [];
+  const items = useMemo(
+    () =>
+      view === "library"
+        ? inOrder(page.data?.items ?? [], layout)
+        : (page.data?.items ?? []),
+    [page.data, view, layout],
+  );
   const total = page.data?.total ?? 0;
   const queue = items.filter((i) => !gone.includes(i.id));
   const active =
@@ -738,6 +585,10 @@ export function Workbench() {
       decision: next === "library" ? f.decision : "all",
     }));
   }
+  function openFolder(path: string) {
+    setView("library");
+    changeFilter({ ...empty, folder: path });
+  }
   async function chooseFolder() {
     const path = await open({
       directory: true,
@@ -749,7 +600,7 @@ export function Workbench() {
         () => api.start("inventory", path),
         "Inventory started. Browse and decide while it runs.",
       );
-      changeFilter({ folder: path });
+      openFolder(path);
     }
   }
   async function apply(patch: Omit<api.Edit, "ids">, ids = targets) {
@@ -836,11 +687,20 @@ export function Workbench() {
   }
 
   useEffect(() => {
-    localStorage.setItem(STORE, JSON.stringify({ view, filter }));
-  }, [view, filter]);
+    localStorage.setItem(STORE, JSON.stringify({ view, layout, filter }));
+  }, [view, layout, filter]);
+  const autoInspected = useRef(false);
   useEffect(() => {
     setPlayback("");
   }, [focus]);
+  useEffect(() => {
+    if (autoInspected.current) return;
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("inspect") === "1" && items.length > 0) {
+      autoInspected.current = true;
+      setFocus(items[0].id);
+    }
+  }, [items]);
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let live = true;
@@ -875,8 +735,13 @@ export function Workbench() {
   }, [jobStamp, client]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (operationResults) { setOperationResults(null); return; }
+        if (manifest) { setManifest(null); return; }
+        if (drives) { setDrives(false); return; }
+      }
       if (
-        view === "triage" ||
+        view !== "library" && view !== "space" ||
         advanced ||
         manifest ||
         operationResults ||
@@ -950,17 +815,32 @@ export function Workbench() {
 
   const tags = library.data?.tags.filter((t) => t.count > 0) ?? [];
   const unreviewed = library.data?.unreviewed;
+  const cameras = (o?.cameras ?? []).filter((c) => c.model || c.make);
+  const noCamera = (o?.cameras ?? []).find((c) => !c.model && !c.make)?.count ?? 0;
+  const cameraLabel = (key: string) => {
+    if (key === "-") return "Not recorded";
+    const c = cameras.find((x) => (x.model || x.make) === key);
+    return c ? cameraName(c.make, c.model) : key;
+  };
+  const cameraOn = (key: string) =>
+    (view === "library" || view === "triage") && filter.camera === key;
+  const showCamera = (key: string) => {
+    if (view !== "library" && view !== "triage") setView("library");
+    changeFilter({ camera: cameraOn(key) ? "" : key });
+  };
   const nav: [View, typeof LibraryBig, string, string | number | undefined][] =
     [
-      ["library", LibraryBig, "Library", o?.total.toLocaleString()],
+      ["home", HardDrive, "Drives", undefined],
+      ["library", LibraryBig, "All files", o?.total.toLocaleString()],
       ["triage", Layers, "Triage", unreviewed?.toLocaleString()],
       [
         "space",
-        HardDrive,
+        PieChart,
         "Free up space",
         o?.candidate_bytes ? bytes(o.candidate_bytes) : undefined,
       ],
       ["print", Printer, "Print tray", o?.prints || undefined],
+      ["apple", Images, "Apple Photos", undefined],
     ];
   const kinds: [string, string][] = [
     ["all", "Everything"],
@@ -969,15 +849,27 @@ export function Workbench() {
     ["file", "Files"],
   ];
   const decisions: [string, string][] = [
-    ["all", "Any"],
+    ["all", "Any decision"],
     ["", "Unreviewed"],
     ["keep", "Keep"],
     ["maybe", "Maybe"],
-    ["dispose", "Delete"],
+    ["dispose", "Delete candidate"],
   ];
   const folderName = (p: string) => p.split("/").filter(Boolean).pop() || p;
-  const maxFolder = Math.max(1, ...(o?.folders.map((f) => f.bytes) ?? [1]));
+  // A drive always outweighs its own folders, so it says nothing in a ranking of them.
+  const heavy = (o?.folders ?? [])
+    .filter((f) => !o?.sources.some((s) => s.root === f.path))
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 8);
+  const maxFolder = Math.max(1, ...heavy.map((f) => f.bytes));
   const largest = Math.max(1, ...items.map((i) => i.size));
+  const files = {
+    items,
+    focus,
+    selected,
+    onOpen: (id: number) => setFocus(id),
+    onSelect: select,
+  };
   const pageNav = (
     <div className="sh-pages">
       <button
@@ -1028,7 +920,13 @@ export function Workbench() {
           {filter.tag} <X size={12} />
         </button>
       )}
-      {filter.folder && (
+      {filter.camera && (
+        <button className="on tag" onClick={() => changeFilter({ camera: "" })}>
+          <Camera size={13} />
+          {cameraLabel(filter.camera)} <X size={12} />
+        </button>
+      )}
+      {filter.folder && view !== "library" && (
         <button className="on tag" onClick={() => changeFilter({ folder: "" })}>
           <FolderOpen size={12} />
           {folderName(filter.folder)} <X size={12} />
@@ -1037,8 +935,31 @@ export function Workbench() {
     </div>
   );
 
+  const visibleTags = useMemo(() => {
+    const q = tagSearch.trim().toLowerCase();
+    const list = q ? tags.filter((t) => t.name.toLowerCase().includes(q)) : tags;
+    return q ? list.slice(0, 24) : list.slice(0, 8);
+  }, [tags, tagSearch]);
+  const visibleCameras = camerasExpanded ? cameras.slice(0, 12) : cameras.slice(0, 3);
+  const extOf = (name: string) => {
+    const i = name.lastIndexOf(".");
+    return i > 0 ? name.slice(i + 1).toUpperCase() : "FILE";
+  };
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const aspectLabel = (w: number, h: number) => {
+    const g = gcd(w, h);
+    const rx = Math.round(w / g), ry = Math.round(h / g);
+    if (rx <= 20 && ry <= 20) return `${rx}:${ry}`;
+    return w >= h ? `${(w / h).toFixed(2)}:1` : `1:${(h / w).toFixed(2)}`;
+  };
+  const printDpi = (w?: number | null, h?: number | null) => {
+    if (!w || !h) return null;
+    const short = Math.min(w, h), long = Math.max(w, h);
+    return Math.round(Math.min(short / 4, long / 6));
+  };
+
   return (
-    <div className={`sh-app view-${view}`}>
+    <div className={`sh-app view-${view} ${active ? "looking" : ""}`}>
       <aside className="sh-rail">
         <div className="sh-brand">
           <span className="sh-logo" aria-hidden>
@@ -1049,12 +970,21 @@ export function Workbench() {
           shelf
           <small>local</small>
         </div>
+        <div className="sh-rail-scroll">
         <nav className="sh-nav">
           {nav.map(([id, Icon, label, count]) => (
             <button
               key={id}
-              className={view === id ? "on" : ""}
-              onClick={() => navigate(id)}
+              className={
+                view === id &&
+                !(id === "library" && (filter.folder || filter.tag || filter.camera))
+                  ? "on"
+                  : ""
+              }
+              onClick={() => {
+                navigate(id);
+                if (id === "library") changeFilter({ folder: "", tag: "", camera: "" });
+              }}
             >
               <Icon size={16} />
               <span>{label}</span>
@@ -1074,36 +1004,97 @@ export function Workbench() {
               <Plus size={14} />
             </button>
           </div>
-          <button
-            className={`sh-folder ${!filter.folder ? "on" : ""}`}
-            onClick={() => changeFilter({ folder: "" })}
-          >
-            <FolderOpen size={14} />
-            <span>All folders</span>
-          </button>
-          {o?.folders.map((f) => (
-            <button
-              key={f.path}
-              title={f.path}
-              className={`sh-folder ${filter.folder === f.path ? "on" : ""}`}
-              onClick={() => changeFilter({ folder: f.path })}
-            >
-              <FolderOpen size={14} />
-              <span>{folderName(f.path)}</span>
-              <small>{f.count.toLocaleString()}</small>
-            </button>
-          ))}
+          <Folders
+            overview={o}
+            current={view === "library" || view === "space" ? filter.folder : ""}
+            onOpen={(path) =>
+              view === "space" || view === "triage"
+                ? changeFilter({ folder: filter.folder === path ? "" : path })
+                : openFolder(path)
+            }
+          />
         </div>
+        {(cameras.length > 0 || (o?.unread ?? 0) > 0) && (
+          <div className="sh-rail-block">
+            <div className="sh-rail-label">Cameras</div>
+            <div className="sh-cameras-grid">
+              {visibleCameras.map((c) => {
+                const key = c.model || c.make;
+                const Icon = isPhone(c.make, c.model) ? Smartphone : Camera;
+                return (
+                  <button
+                    key={`${c.make}${c.model}`}
+                    className={`sh-cam-chip ${cameraOn(key) ? "on" : ""}`}
+                    aria-pressed={cameraOn(key)}
+                    title={`${cameraName(c.make, c.model)} · ${c.count.toLocaleString()} files`}
+                    onClick={() => showCamera(key)}
+                  >
+                    <Icon size={13} />
+                    <span>{cameraName(c.make, c.model)}</span>
+                    <small>{c.count.toLocaleString()}</small>
+                  </button>
+                );
+              })}
+              {cameras.length > 3 && (
+                <button
+                  className="sh-cam-more"
+                  onClick={() => setCamerasExpanded((v) => !v)}
+                >
+                  {camerasExpanded ? "Less" : `+${cameras.length - 3} more`}
+                </button>
+              )}
+              {camerasExpanded && noCamera > 0 && (
+                <button
+                  className={`sh-cam-chip ${cameraOn("-") ? "on" : ""}`}
+                  aria-pressed={cameraOn("-")}
+                  onClick={() => showCamera("-")}
+                >
+                  <CircleHelp size={13} />
+                  <span>Unknown</span>
+                  <small>{noCamera.toLocaleString()}</small>
+                </button>
+              )}
+              {(o?.unread ?? 0) > 0 && !blocked && (
+                <button
+                  className="sh-cam-more"
+                  disabled={busy}
+                  title="Reads the camera and date written in each photo. Nothing is changed."
+                  onClick={() => void task(() => api.start("details", ""), "Reading cameras and dates. You can keep working.")}
+                >
+                  Read {o!.unread.toLocaleString()}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {tags.length > 0 && (
           <div className="sh-rail-block">
             <div className="sh-rail-label">Tags</div>
+            <label className="sh-tag-search">
+              <Search size={12} />
+              <input
+                value={tagSearch}
+                onChange={(e) => setTagSearch(e.target.value)}
+                placeholder="Filter tags…"
+                aria-label="Filter tags"
+              />
+              {tagSearch && (
+                <button
+                  type="button"
+                  aria-label="Clear tag filter"
+                  onClick={() => setTagSearch("")}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </label>
             <div className="sh-tagcloud">
-              {tags.slice(0, 24).map((t) => (
+              {visibleTags.map((t) => (
                 <button
                   key={t.name}
                   className={filter.tag === t.name ? "on" : ""}
                   onClick={() => {
-                    if (view === "print" || view === "space")
+                    if (view !== "library" && view !== "triage")
                       setView("library");
                     changeFilter({ tag: filter.tag === t.name ? "" : t.name });
                   }}
@@ -1113,9 +1104,13 @@ export function Workbench() {
                   <small>{t.count}</small>
                 </button>
               ))}
+              {visibleTags.length === 0 && (
+                <span className="sv-quiet" style={{ padding: "2px 6px" }}>No matching tags</span>
+              )}
             </div>
           </div>
         )}
+        </div>
         <div className="sh-rail-foot">
           {runningJobs.map((j) => (
             <button
@@ -1129,21 +1124,32 @@ export function Workbench() {
                   ? "Inventory"
                   : j.kind === "duplicates"
                     ? "Duplicate scan"
+                    : j.kind === "details"
+                      ? "Reading cameras"
                     : "File operation"}{" "}
                 · {j.status}
                 <small>{j.current.toLocaleString()} processed</small>
               </span>
             </button>
           ))}
-          <button className="sh-foot-link" onClick={() => setDrives(true)}>
-            <HardDrive size={14} /> Drives & jobs
-          </button>
-          <button className="sh-foot-link" onClick={() => setAdvanced(true)}>
-            <Settings2 size={14} /> Advanced tools
-          </button>
-          <p>
-            <span className="sh-ok" /> Originals stay where they are.
-          </p>
+          <div className="sh-foot-wrap">
+            <button className="sh-foot-trigger" onClick={() => setDrives(true)}>
+              <HardDrive size={14} />
+              <span>Drives &amp; jobs</span>
+              <small>Safe</small>
+            </button>
+            <div className="sh-foot-pop" role="menu" aria-label="Drives and tools">
+              <button role="menuitem" onClick={() => setDrives(true)}>
+                <HardDrive size={14} /> Drives &amp; jobs
+              </button>
+              <button role="menuitem" onClick={() => setAdvanced(true)}>
+                <Settings2 size={14} /> Advanced tools
+              </button>
+              <div className="sh-foot-note">
+                <span className="sh-ok" /> Originals stay untouched
+              </div>
+            </div>
+          </div>
         </div>
       </aside>
 
@@ -1154,50 +1160,69 @@ export function Workbench() {
           </div>
         )}
 
+        {(view === "library" || view === "home") && (
+          <header className="sh-top">
+            <Crumbs
+              overview={o}
+              folder={view === "library" ? filter.folder : ""}
+              label={view === "library" ? "All files" : "Drives"}
+              onHome={() => navigate("home")}
+              onOpen={openFolder}
+            />
+            <label className="sh-search">
+              <Search size={16} />
+              <input
+                aria-label="Search names, folders and cameras"
+                placeholder="Search names, folders, cameras"
+                value={view === "library" ? filter.q : ""}
+                onChange={(e) => {
+                  if (view === "home") {
+                    setView("library");
+                    changeFilter({ ...empty, q: e.target.value });
+                  } else changeFilter({ q: e.target.value });
+                }}
+              />
+              <kbd>/</kbd>
+            </label>
+            <button
+              className="sh-solid"
+              disabled={busy}
+              onClick={() => void chooseFolder()}
+            >
+              <FolderPlus size={15} /> Add a folder
+            </button>
+          </header>
+        )}
+
+        {view === "home" && (
+          <Home
+            overview={o}
+            recent={items.slice(0, 14)}
+            unreviewed={unreviewed}
+            onOpenFolder={openFolder}
+            onOpenItem={setFocus}
+            onTriage={() => navigate("triage")}
+            onSpace={() => navigate("space")}
+            onAdd={() => void chooseFolder()}
+          />
+        )}
+
         {view === "library" && (
           <>
-            <header className="sh-hero">
-              <label className="sh-search">
-                <Search size={22} />
-                <input
-                  aria-label="Search filenames and paths"
-                  placeholder="Search my shelf…"
-                  value={filter.q}
-                  onChange={(e) => changeFilter({ q: e.target.value })}
-                />
-                <kbd>/</kbd>
-              </label>
-              <div className="sh-hero-meta">
-                <span>
-                  {total.toLocaleString()} things
-                  {o && !filter.q && !filter.folder && !filter.tag
-                    ? ` · ${bytes(o.bytes)}`
-                    : ""}
-                </span>
-                <button
-                  className="sh-solid"
-                  disabled={busy}
-                  onClick={() => void chooseFolder()}
-                >
-                  <FolderPlus size={15} /> Add a folder
-                </button>
-              </div>
-            </header>
             <div className="sh-toolbar">
               {scope}
               <div className="sh-toolbar-end">
-                <div className="sh-seg" aria-label="Review decision">
+                <select
+                  aria-label="Review decision"
+                  value={filter.decision}
+                  onChange={(e) => changeFilter({ decision: e.target.value })}
+                >
                   {decisions.map(([d, label]) => (
-                    <button
-                      key={d || "none"}
-                      className={filter.decision === d ? "on" : ""}
-                      onClick={() => changeFilter({ decision: d })}
-                    >
-                      {d && d !== "all" && <i className={d} />}
+                    <option key={d || "none"} value={d}>
                       {label}
-                    </button>
+                    </option>
                   ))}
-                </div>
+                </select>
                 <select
                   aria-label="Sort files"
                   value={filter.sort}
@@ -1207,8 +1232,34 @@ export function Workbench() {
                   <option value="size">Largest first</option>
                   <option value="name">By name</option>
                 </select>
+                <div className="sh-layouts" role="group" aria-label="Layout">
+                  {(
+                    [
+                      ["wall", LayoutGrid, "Wall"],
+                      ["list", List, "List"],
+                      ["board", Columns3, "Board"],
+                    ] as const
+                  ).map(([id, Icon, label]) => (
+                    <button
+                      key={id}
+                      aria-pressed={layout === id}
+                      title={label}
+                      aria-label={label}
+                      onClick={() => setLayout(id)}
+                    >
+                      <Icon size={16} />
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
+            <Folders
+              tiles
+              overview={o}
+              inside={filter.q || filter.tag || filter.camera ? undefined : filter.folder}
+              current=""
+              onOpen={openFolder}
+            />
             {page.isPending ? (
               <div className="sh-empty">Opening your catalog…</div>
             ) : items.length === 0 ? (
@@ -1234,13 +1285,16 @@ export function Workbench() {
               </div>
             ) : (
               <>
-                <Masonry
-                  items={items}
-                  focus={focus}
-                  selected={selected}
-                  onOpen={(id) => setFocus(id)}
-                  onSelect={select}
-                />
+                {layout === "wall" && <Wall {...files} sort={filter.sort} />}
+                {layout === "list" && <Rows {...files} partial={total > PAGE} />}
+                {layout === "board" && (
+                  <Board
+                    {...files}
+                    busy={busy}
+                    partial={total > PAGE}
+                    onDecide={(ids, decision) => void apply({ decision }, ids)}
+                  />
+                )}
                 {total > PAGE && pageNav}
               </>
             )}
@@ -1324,14 +1378,10 @@ export function Workbench() {
                 <div className="sh-panel-head">
                   <h2>Largest folders</h2>
                 </div>
-                {(o?.folders ?? []).length === 0 && (
+                {heavy.length === 0 && (
                   <p className="sh-muted">No folders yet.</p>
                 )}
-                {o?.folders
-                  .slice()
-                  .sort((a, b) => b.bytes - a.bytes)
-                  .slice(0, 8)
-                  .map((f) => (
+                {heavy.map((f) => (
                     <button
                       key={f.path}
                       className={`sh-bar ${filter.folder === f.path ? "on" : ""}`}
@@ -1523,36 +1573,23 @@ export function Workbench() {
           <>
             <header className="sh-head">
               <div>
-                <h1>
-                  Print tray <em>off the drive, into your hands</em>
-                </h1>
-                <p>
-                  Copies of the originals go to a folder you choose, ready for
-                  a print shop. Nothing is overwritten.
-                </p>
+                <h1>Print tray</h1>
+                <p>Drag a photo to choose what stays in the picture. Originals are never changed.</p>
               </div>
               <div className="sh-row">
                 <button
                   className="sh-ghost"
                   disabled={!items.length || busy}
-                  onClick={() =>
-                    void list(selected.length ? selected : items.map((i) => i.id))
-                  }
+                  onClick={() => void list(items.map((i) => i.id))}
                 >
                   <ListChecks size={15} /> Export list
                 </button>
                 <button
-                  className="sh-solid"
+                  className="sh-ghost"
                   disabled={!items.length || busy}
-                  onClick={() =>
-                    void prepare(
-                      "export",
-                      selected.length ? selected : items.map((i) => i.id),
-                    )
-                  }
+                  onClick={() => void prepare("export", items.map((i) => i.id))}
                 >
-                  <Printer size={15} /> Copy{" "}
-                  {selected.length ? selected.length : items.length} originals
+                  <Copy size={15} /> Copy originals for a print shop
                 </button>
               </div>
             </header>
@@ -1567,31 +1604,31 @@ export function Workbench() {
                 <p>Press P on any photo, in the library or in triage.</p>
               </div>
             ) : (
-              <div className="sh-tray">
-                {items.map((i, n) => (
-                  <figure
-                    key={i.id}
-                    className={`sh-print ${selected.includes(i.id) ? "selected" : ""}`}
-                    style={{ "--tilt": `${((n * 37) % 7) - 3}deg` } as CSSProperties}
-                  >
-                    <button onClick={() => setFocus(i.id)}>
-                      <Preview item={i} ratio={aspect(i)} />
-                    </button>
-                    <figcaption>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${i.name}`}
-                        checked={selected.includes(i.id)}
-                        onChange={(e) => select(i.id, e.target.checked, false)}
-                      />
-                      <span>{i.name}</span>
-                      <small>{when(i.date_taken)}</small>
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
+              <PrintTray
+                items={items}
+                onOpen={setFocus}
+                say={say}
+                onRemove={(ids) => void task(() => api.editItems({ ids, print: false }), ids.length > 1 ? "Taken out of the tray." : undefined)}
+              />
             )}
             {total > PAGE && pageNav}
+          </>
+        )}
+
+        {view === "apple" && (
+          <>
+            <header className="sh-head">
+              <div>
+                <h1>Apple Photos</h1>
+              </div>
+            </header>
+            <ApplePhotos
+              say={say}
+              onCopied={(folder) => {
+                void task(() => api.start("inventory", folder));
+                openFolder(folder);
+              }}
+            />
           </>
         )}
       </main>
@@ -1601,7 +1638,7 @@ export function Workbench() {
           <div className="sh-scrim" onClick={() => setFocus(null)} />
           <aside className="sh-inspector" aria-label="Closer look">
             <div className="sh-insp-head">
-              <span>Closer look</span>
+              <span>Inspector</span>
               <button
                 className="sh-icon"
                 aria-label="Close inspection"
@@ -1610,7 +1647,7 @@ export function Workbench() {
                 <X size={17} />
               </button>
             </div>
-            <div className="sh-insp-media">
+            <div className="sh-insp-stage">
               {playback ? (
                 <video src={playback} controls autoPlay />
               ) : (
@@ -1635,8 +1672,8 @@ export function Workbench() {
                 </button>
               )}
             </div>
-            <h3>{active.name}</h3>
-            <p className="sh-path">{active.path}</p>
+            <h3 className="sh-insp-title">{active.name}</h3>
+            <p className="sh-insp-path">{active.path}</p>
             <div className="sh-decide">
               {(["keep", "maybe", "dispose", ""] as Decision[]).map((d) => (
                 <button
@@ -1655,32 +1692,86 @@ export function Workbench() {
                 </button>
               ))}
             </div>
-            <dl>
-              <dt>Size</dt>
-              <dd>{bytes(active.size)}</dd>
-              <dt>Taken</dt>
-              <dd>{when(active.date_taken)}</dd>
-              {active.width && active.height && (
-                <>
-                  <dt>Pixels</dt>
-                  <dd>
-                    {active.width} × {active.height}
-                  </dd>
-                </>
-              )}
-              {(active.device_make || active.device_model) && (
-                <>
-                  <dt>Camera</dt>
-                  <dd>
-                    {[active.device_make, active.device_model]
-                      .filter(Boolean)
-                      .join(" ")}
-                  </dd>
-                </>
-              )}
-              <dt>Status</dt>
-              <dd>{DECISION_LABEL[active.decision]}</dd>
-            </dl>
+
+            {active.kind !== "file" && (
+              <section className="sh-meta-group">
+                <div className="sh-meta-head">
+                  <span>Capture</span>
+                  {(() => {
+                    const dpi = active.kind === "image" ? printDpi(active.width, active.height) : null;
+                    if (!dpi) return null;
+                    return (
+                      <span className={`sh-dpi-pill ${dpi >= 240 ? "ok" : "warn"}`}>
+                        {dpi} DPI at 4×6 {dpi >= 240 ? "✓" : "· Low res"}
+                      </span>
+                    );
+                  })()}
+                </div>
+                <div className="sh-meta-grid">
+                  <div className="sh-meta-cell wide">
+                    <span>Camera</span>
+                    {active.device_make || active.device_model ? (
+                      <button
+                        className="sh-link"
+                        title="Filter by this camera"
+                        onClick={() => showCamera(active.device_model || active.device_make || "")}
+                      >
+                        {cameraName(active.device_make, active.device_model)}
+                      </button>
+                    ) : (
+                      <strong>Not recorded</strong>
+                    )}
+                  </div>
+                  <div className="sh-meta-cell">
+                    <span>Captured</span>
+                    <strong>{when(active.date_taken)}</strong>
+                  </div>
+                  {active.width && active.height && (
+                    <div className="sh-meta-cell">
+                      <span>Dimensions</span>
+                      <strong>{active.width} × {active.height}</strong>
+                    </div>
+                  )}
+                  {active.width && active.height && (
+                    <div className="sh-meta-cell">
+                      <span>Megapixels</span>
+                      <strong>{((active.width * active.height) / 1e6).toFixed(1)} MP</strong>
+                    </div>
+                  )}
+                  {active.width && active.height && (
+                    <div className="sh-meta-cell">
+                      <span>Aspect</span>
+                      <strong>{aspectLabel(active.width, active.height)}</strong>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            <section className="sh-meta-group">
+              <div className="sh-meta-head">
+                <span>File</span>
+                <span>{extOf(active.name)}</span>
+              </div>
+              <div className="sh-meta-grid">
+                <div className="sh-meta-cell">
+                  <span>Size</span>
+                  <strong>{bytes(active.size)}</strong>
+                </div>
+                <div className="sh-meta-cell">
+                  <span>Folder</span>
+                  <strong>{folderName(active.folder)}</strong>
+                </div>
+                <div className="sh-meta-cell">
+                  <span>Decision</span>
+                  <strong>{DECISION_LABEL[active.decision]}</strong>
+                </div>
+                <div className="sh-meta-cell">
+                  <span>Type</span>
+                  <strong>{active.screenshot ? "Screenshot" : active.kind}</strong>
+                </div>
+              </div>
+            </section>
             {active.kind === "image" && (
               <div className="sh-toggles">
                 <label className="sh-switch">
@@ -1872,13 +1963,24 @@ export function Workbench() {
           >
             <div className="sh-panel-head">
               <h2>Drives & jobs</h2>
-              <button
-                className="sh-icon"
-                aria-label="Close"
-                onClick={() => setDrives(false)}
-              >
-                <X size={17} />
-              </button>
+              <div className="sh-dialog-actions">
+                <button
+                  className="sh-ghost"
+                  onClick={() => {
+                    setDrives(false);
+                    setAdvanced(true);
+                  }}
+                >
+                  <Settings2 size={14} /> Advanced tools
+                </button>
+                <button
+                  className="sh-icon"
+                  aria-label="Close"
+                  onClick={() => setDrives(false)}
+                >
+                  <X size={17} />
+                </button>
+              </div>
             </div>
             <h4>Jobs</h4>
             {!o?.jobs.length && <p className="sh-muted">No disk jobs yet.</p>}
