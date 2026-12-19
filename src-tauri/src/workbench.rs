@@ -1459,6 +1459,17 @@ pub struct Sheet {
     y: f64,
     whole: bool,
     copies: u8,
+    /// Non-destructive print tone adjustments (applied only to the temporary print sheet).
+    #[serde(default)]
+    exposure: f64,
+    #[serde(default)]
+    shadows: f64,
+    #[serde(default)]
+    highlights: f64,
+    #[serde(default)]
+    contrast: f64,
+    #[serde(default)]
+    warmth: f64,
 }
 /// Prints one photo on 4 × 6 borderless paper and returns the print queue's name for the job.
 #[tauri::command]
@@ -1491,6 +1502,15 @@ fn print_sheet(sheet: Sheet, printer: &str, fine: bool) -> Result<String, String
     } else {
         ("1800", "2700")
     };
+    let clamp = |v: f64, lo: f64, hi: f64| -> String {
+        let safe = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
+        format!("{safe:.3}")
+    };
+    let exposure = clamp(sheet.exposure, -1.0, 1.5);
+    let shadows = clamp(sheet.shadows, 0.0, 100.0);
+    let highlights = clamp(sheet.highlights, -100.0, 100.0);
+    let contrast = clamp(sheet.contrast, -30.0, 40.0);
+    let warmth = clamp(sheet.warmth, -30.0, 30.0);
     let result = native(&[
         "print",
         &asset.path,
@@ -1500,6 +1520,11 @@ fn print_sheet(sheet: Sheet, printer: &str, fine: bool) -> Result<String, String
         &sheet.x.to_string(),
         &sheet.y.to_string(),
         if sheet.whole { "whole" } else { "fill" },
+        &exposure,
+        &shadows,
+        &highlights,
+        &contrast,
+        &warmth,
     ])
     .and_then(|_| {
         let copies = sheet.copies.to_string();
@@ -2284,6 +2309,11 @@ mod tests {
             y: 0.5,
             whole: false,
             copies,
+            exposure: 0.35,
+            shadows: 40.0,
+            highlights: -25.0,
+            contrast: 8.0,
+            warmth: 4.0,
         };
         assert_eq!(print_sheet(sheet(2), "Photo_1", true).unwrap(), "Photo_1-7");
         let sent = fs::read_to_string(out.with_extension("txt")).unwrap();

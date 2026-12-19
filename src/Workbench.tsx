@@ -56,7 +56,6 @@ import {
   when,
 } from "./parts";
 import {
-  Backdrop,
   Board,
   Crumbs,
   Folders,
@@ -88,15 +87,21 @@ const empty: api.Browse = {
 };
 const LAYOUTS: Layout[] = ["wall", "list", "board"];
 function remembered(): { view: View; layout: Layout; filter: api.Browse } {
+  const qs = new URLSearchParams(window.location.search);
+  const qView = qs.get("view") as View | null;
   try {
     const v = JSON.parse(localStorage.getItem(STORE) || "{}");
     return {
-      view: VIEWS.includes(v.view) ? v.view : "home",
+      view: qView && VIEWS.includes(qView) ? qView : VIEWS.includes(v.view) ? v.view : "home",
       layout: LAYOUTS.includes(v.layout) ? v.layout : "wall",
       filter: { ...empty, ...v.filter, offset: 0 },
     };
   } catch {
-    return { view: "home", layout: "wall", filter: empty };
+    return {
+      view: qView && VIEWS.includes(qView) ? qView : "home",
+      layout: "wall",
+      filter: empty,
+    };
   }
 }
 
@@ -460,6 +465,8 @@ export function Workbench() {
   const [busy, setBusy] = useState(false);
   const [tag, setTag] = useState("");
   const [tagOpen, setTagOpen] = useState(false);
+  const [tagSearch, setTagSearch] = useState("");
+  const [camerasExpanded, setCamerasExpanded] = useState(false);
   const [manifest, setManifest] = useState<api.ActionPlan | null>(null);
   const [destination, setDestination] = useState("");
   const [playback, setPlayback] = useState("");
@@ -685,6 +692,12 @@ export function Workbench() {
   useEffect(() => {
     setPlayback("");
   }, [focus]);
+  useEffect(() => {
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("inspect") === "1" && focus === null && items.length > 0) {
+      setFocus(items[0].id);
+    }
+  }, [items, focus]);
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let live = true;
@@ -914,15 +927,31 @@ export function Workbench() {
     </div>
   );
 
+  const visibleTags = useMemo(() => {
+    const q = tagSearch.trim().toLowerCase();
+    const list = q ? tags.filter((t) => t.name.toLowerCase().includes(q)) : tags;
+    return q ? list.slice(0, 24) : list.slice(0, 8);
+  }, [tags, tagSearch]);
+  const visibleCameras = camerasExpanded ? cameras.slice(0, 12) : cameras.slice(0, 3);
+  const extOf = (name: string) => {
+    const i = name.lastIndexOf(".");
+    return i > 0 ? name.slice(i + 1).toUpperCase() : "FILE";
+  };
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const aspectLabel = (w: number, h: number) => {
+    const g = gcd(w, h);
+    const rx = Math.round(w / g), ry = Math.round(h / g);
+    if (rx <= 20 && ry <= 20) return `${rx}:${ry}`;
+    return w >= h ? `${(w / h).toFixed(2)}:1` : `1:${(h / w).toFixed(2)}`;
+  };
+  const printDpi = (w?: number | null, h?: number | null) => {
+    if (!w || !h) return null;
+    const short = Math.min(w, h), long = Math.max(w, h);
+    return Math.round(Math.min(short / 4, long / 6));
+  };
+
   return (
     <div className={`sh-app view-${view} ${active ? "looking" : ""}`}>
-      <Backdrop
-        item={
-          active?.kind === "image"
-            ? active
-            : items.find((i) => i.kind === "image" && !i.screenshot)
-        }
-      />
       <aside className="sh-rail">
         <div className="sh-brand">
           <span className="sh-logo" aria-hidden>
@@ -933,6 +962,7 @@ export function Workbench() {
           shelf
           <small>local</small>
         </div>
+        <div className="sh-rail-scroll">
         <nav className="sh-nav">
           {nav.map(([id, Icon, label, count]) => (
             <button
@@ -978,34 +1008,52 @@ export function Workbench() {
         </div>
         {(cameras.length > 0 || (o?.unread ?? 0) > 0) && (
           <div className="sh-rail-block">
-            <div className="sh-rail-label">Taken with</div>
-            <div className="sh-tagcloud sh-cameras">
-              {cameras.slice(0, 12).map((c) => {
+            <div className="sh-rail-label">Cameras</div>
+            <div className="sh-cameras-grid">
+              {visibleCameras.map((c) => {
                 const key = c.model || c.make;
                 const Icon = isPhone(c.make, c.model) ? Smartphone : Camera;
                 return (
-                  <button key={`${c.make}${c.model}`} className={cameraOn(key) ? "on" : ""} aria-pressed={cameraOn(key)} onClick={() => showCamera(key)}>
-                    <Icon size={15} />
+                  <button
+                    key={`${c.make}${c.model}`}
+                    className={`sh-cam-chip ${cameraOn(key) ? "on" : ""}`}
+                    aria-pressed={cameraOn(key)}
+                    title={`${cameraName(c.make, c.model)} · ${c.count.toLocaleString()} files`}
+                    onClick={() => showCamera(key)}
+                  >
+                    <Icon size={13} />
                     <span>{cameraName(c.make, c.model)}</span>
                     <small>{c.count.toLocaleString()}</small>
                   </button>
                 );
               })}
-              {cameras.length > 0 && noCamera > 0 && (
-                <button className={cameraOn("-") ? "on" : ""} aria-pressed={cameraOn("-")} onClick={() => showCamera("-")}>
-                  <CircleHelp size={15} />
-                  <span>Not recorded</span>
+              {cameras.length > 3 && (
+                <button
+                  className="sh-cam-more"
+                  onClick={() => setCamerasExpanded((v) => !v)}
+                >
+                  {camerasExpanded ? "Less" : `+${cameras.length - 3} more`}
+                </button>
+              )}
+              {camerasExpanded && noCamera > 0 && (
+                <button
+                  className={`sh-cam-chip ${cameraOn("-") ? "on" : ""}`}
+                  aria-pressed={cameraOn("-")}
+                  onClick={() => showCamera("-")}
+                >
+                  <CircleHelp size={13} />
+                  <span>Unknown</span>
                   <small>{noCamera.toLocaleString()}</small>
                 </button>
               )}
               {(o?.unread ?? 0) > 0 && !blocked && (
                 <button
-                  className="sh-read"
+                  className="sh-cam-more"
                   disabled={busy}
                   title="Reads the camera and date written in each photo. Nothing is changed."
                   onClick={() => void task(() => api.start("details", ""), "Reading cameras and dates. You can keep working.")}
                 >
-                  Read {o!.unread.toLocaleString()} more photos
+                  Read {o!.unread.toLocaleString()}
                 </button>
               )}
             </div>
@@ -1014,8 +1062,26 @@ export function Workbench() {
         {tags.length > 0 && (
           <div className="sh-rail-block">
             <div className="sh-rail-label">Tags</div>
+            <label className="sh-tag-search">
+              <Search size={12} />
+              <input
+                value={tagSearch}
+                onChange={(e) => setTagSearch(e.target.value)}
+                placeholder="Filter tags…"
+                aria-label="Filter tags"
+              />
+              {tagSearch && (
+                <button
+                  type="button"
+                  aria-label="Clear tag filter"
+                  onClick={() => setTagSearch("")}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </label>
             <div className="sh-tagcloud">
-              {tags.slice(0, 24).map((t) => (
+              {visibleTags.map((t) => (
                 <button
                   key={t.name}
                   className={filter.tag === t.name ? "on" : ""}
@@ -1030,9 +1096,13 @@ export function Workbench() {
                   <small>{t.count}</small>
                 </button>
               ))}
+              {visibleTags.length === 0 && (
+                <span className="sv-quiet" style={{ padding: "2px 6px" }}>No matching tags</span>
+              )}
             </div>
           </div>
         )}
+        </div>
         <div className="sh-rail-foot">
           {runningJobs.map((j) => (
             <button
@@ -1054,15 +1124,24 @@ export function Workbench() {
               </span>
             </button>
           ))}
-          <button className="sh-foot-link" onClick={() => setDrives(true)}>
-            <HardDrive size={14} /> Drives & jobs
-          </button>
-          <button className="sh-foot-link" onClick={() => setAdvanced(true)}>
-            <Settings2 size={14} /> Advanced tools
-          </button>
-          <p>
-            <span className="sh-ok" /> Originals stay where they are.
-          </p>
+          <div className="sh-foot-wrap">
+            <div className="sh-foot-pop" role="menu" aria-label="Drives and tools">
+              <button role="menuitem" onClick={() => setDrives(true)}>
+                <HardDrive size={14} /> Drives &amp; jobs
+              </button>
+              <button role="menuitem" onClick={() => setAdvanced(true)}>
+                <Settings2 size={14} /> Advanced tools
+              </button>
+              <div className="sh-foot-note">
+                <span className="sh-ok" /> Originals stay untouched
+              </div>
+            </div>
+            <button className="sh-foot-trigger" onClick={() => setDrives(true)}>
+              <HardDrive size={14} />
+              <span>Drives &amp; jobs</span>
+              <small>Safe</small>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -1551,7 +1630,7 @@ export function Workbench() {
           <div className="sh-scrim" onClick={() => setFocus(null)} />
           <aside className="sh-inspector" aria-label="Closer look">
             <div className="sh-insp-head">
-              <span>Closer look</span>
+              <span>Inspector</span>
               <button
                 className="sh-icon"
                 aria-label="Close inspection"
@@ -1560,7 +1639,7 @@ export function Workbench() {
                 <X size={17} />
               </button>
             </div>
-            <div className="sh-insp-media">
+            <div className="sh-insp-stage">
               {playback ? (
                 <video src={playback} controls autoPlay />
               ) : (
@@ -1585,8 +1664,8 @@ export function Workbench() {
                 </button>
               )}
             </div>
-            <h3>{active.name}</h3>
-            <p className="sh-path">{active.path}</p>
+            <h3 className="sh-insp-title">{active.name}</h3>
+            <p className="sh-insp-path">{active.path}</p>
             <div className="sh-decide">
               {(["keep", "maybe", "dispose", ""] as Decision[]).map((d) => (
                 <button
@@ -1605,36 +1684,86 @@ export function Workbench() {
                 </button>
               ))}
             </div>
-            <dl>
-              <dt>Size</dt>
-              <dd>{bytes(active.size)}</dd>
-              <dt>Taken</dt>
-              <dd>{when(active.date_taken)}</dd>
-              {active.width && active.height && (
-                <>
-                  <dt>Pixels</dt>
-                  <dd>
-                    {active.width} × {active.height}
-                  </dd>
-                </>
-              )}
-              {active.kind !== "file" && (
-                <>
-                  <dt>Taken with</dt>
-                  <dd>
+
+            {active.kind !== "file" && (
+              <section className="sh-meta-group">
+                <div className="sh-meta-head">
+                  <span>Capture</span>
+                  {(() => {
+                    const dpi = active.kind === "image" ? printDpi(active.width, active.height) : null;
+                    if (!dpi) return null;
+                    return (
+                      <span className={`sh-dpi-pill ${dpi >= 240 ? "ok" : "warn"}`}>
+                        {dpi} DPI at 4×6 {dpi >= 240 ? "✓" : "· Low res"}
+                      </span>
+                    );
+                  })()}
+                </div>
+                <div className="sh-meta-grid">
+                  <div className="sh-meta-cell wide">
+                    <span>Camera</span>
                     {active.device_make || active.device_model ? (
-                      <button className="sh-link" title="Show everything from this camera" onClick={() => showCamera(active.device_model || active.device_make || "")}>
+                      <button
+                        className="sh-link"
+                        title="Filter by this camera"
+                        onClick={() => showCamera(active.device_model || active.device_make || "")}
+                      >
                         {cameraName(active.device_make, active.device_model)}
                       </button>
                     ) : (
-                      "Not recorded"
+                      <strong>Not recorded</strong>
                     )}
-                  </dd>
-                </>
-              )}
-              <dt>Status</dt>
-              <dd>{DECISION_LABEL[active.decision]}</dd>
-            </dl>
+                  </div>
+                  <div className="sh-meta-cell">
+                    <span>Captured</span>
+                    <strong>{when(active.date_taken)}</strong>
+                  </div>
+                  {active.width && active.height && (
+                    <div className="sh-meta-cell">
+                      <span>Dimensions</span>
+                      <strong>{active.width} × {active.height}</strong>
+                    </div>
+                  )}
+                  {active.width && active.height && (
+                    <div className="sh-meta-cell">
+                      <span>Megapixels</span>
+                      <strong>{((active.width * active.height) / 1e6).toFixed(1)} MP</strong>
+                    </div>
+                  )}
+                  {active.width && active.height && (
+                    <div className="sh-meta-cell">
+                      <span>Aspect</span>
+                      <strong>{aspectLabel(active.width, active.height)}</strong>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            <section className="sh-meta-group">
+              <div className="sh-meta-head">
+                <span>File</span>
+                <span>{extOf(active.name)}</span>
+              </div>
+              <div className="sh-meta-grid">
+                <div className="sh-meta-cell">
+                  <span>Size</span>
+                  <strong>{bytes(active.size)}</strong>
+                </div>
+                <div className="sh-meta-cell">
+                  <span>Folder</span>
+                  <strong>{folderName(active.folder)}</strong>
+                </div>
+                <div className="sh-meta-cell">
+                  <span>Decision</span>
+                  <strong>{DECISION_LABEL[active.decision]}</strong>
+                </div>
+                <div className="sh-meta-cell">
+                  <span>Type</span>
+                  <strong>{active.screenshot ? "Screenshot" : active.kind}</strong>
+                </div>
+              </div>
+            </section>
             {active.kind === "image" && (
               <div className="sh-toggles">
                 <label className="sh-switch">
@@ -1826,13 +1955,24 @@ export function Workbench() {
           >
             <div className="sh-panel-head">
               <h2>Drives & jobs</h2>
-              <button
-                className="sh-icon"
-                aria-label="Close"
-                onClick={() => setDrives(false)}
-              >
-                <X size={17} />
-              </button>
+              <div className="sh-dialog-actions">
+                <button
+                  className="sh-ghost"
+                  onClick={() => {
+                    setDrives(false);
+                    setAdvanced(true);
+                  }}
+                >
+                  <Settings2 size={14} /> Advanced tools
+                </button>
+                <button
+                  className="sh-icon"
+                  aria-label="Close"
+                  onClick={() => setDrives(false)}
+                >
+                  <X size={17} />
+                </button>
+              </div>
             </div>
             <h4>Jobs</h4>
             {!o?.jobs.length && <p className="sh-muted">No disk jobs yet.</p>}

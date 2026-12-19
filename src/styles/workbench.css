@@ -1,24 +1,28 @@
 /* Shelf — library, triage deck, space dashboard, print tray. */
 :root {
-  --bg: #121516;
-  --paper: rgb(255 255 255 / 0.055);
-  --solid: #1d2122;
-  --ink: #f3f4f1;
-  --ink-2: #bcc1bd;
-  --ink-3: #949b97;
-  --line: rgb(255 255 255 / 0.08);
-  --line-2: rgb(255 255 255 / 0.16);
-  --accent: #ff7a45;
-  --accent-soft: rgb(255 122 69 / 0.22);
-  --keep: #3ecb86;
-  --maybe: #f0b93a;
-  --dispose: #ff6b66;
-  --print: #6aa5ff;
-  --serif: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
-  --sans: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
-  --radius: 12px;
+  --bg: #0f1116;
+  --rail: #0c0e13;
+  --surface: #14171f;
+  --paper: #191d27;
+  --solid: #1e2330;
+  --ink: #f1f3f8;
+  --ink-2: #a9b1c2;
+  --ink-3: #768096;
+  --line: #232836;
+  --line-2: #31384b;
+  --accent: #4c8bf5;
+  --accent-hi: #6da3ff;
+  --accent-soft: #1a2740;
+  --keep: #34d399;
+  --maybe: #f5bc42;
+  --dispose: #f45c6c;
+  --print: #4c8bf5;
+  --serif: "Uncut Sans", system-ui, -apple-system, sans-serif;
+  --sans: "Uncut Sans", system-ui, -apple-system, sans-serif;
+  --mono: "Maple Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --radius: 10px;
   --shadow: none;
-  --shadow-lg: 0 30px 80px -20px rgb(0 0 0 / 0.7);
+  --shadow-lg: 0 24px 64px -16px rgb(0 0 0 / 0.72);
   color-scheme: dark;
 }
 * {
@@ -311,8 +315,8 @@ kbd {
 }
 .sh-icon.light {
   color: #fff;
-  background: rgb(255 255 255 / 0.16);
-  backdrop-filter: blur(8px);
+  background: #232836;
+  border: 1px solid #343c50;
 }
 .sh-solid,
 .sh-ghost,
@@ -435,7 +439,8 @@ kbd {
   padding: 0 7px;
   border-radius: 999px;
   background: rgb(0 0 0 / 0.55);
-  backdrop-filter: blur(6px);
+  background: #1a1e28;
+  border: 1px solid var(--line-2);
   color: #fff;
   font-size: 10.5px;
   font-weight: 600;
@@ -730,8 +735,8 @@ kbd {
   height: 22px;
   padding: 0 9px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.18);
-  backdrop-filter: blur(8px);
+  background: #222735;
+  border: 1px solid var(--line-2);
   color: #fff !important;
   font-size: 11px !important;
   font-weight: 600;
@@ -1204,19 +1209,18 @@ kbd {
 }
 .sh-inspector {
   position: fixed;
-  top: 12px;
-  right: 12px;
-  bottom: 12px;
+  top: 0;
+  right: 0;
+  bottom: 0;
   z-index: 21;
-  width: min(420px, calc(100vw - 24px));
+  width: min(400px, 100vw);
   overflow-y: auto;
-  padding: 14px 18px 18px;
-  border: 1px solid var(--line-2);
-  border-radius: 14px;
-  background: rgb(27 31 32 / 0.94);
-  backdrop-filter: blur(24px) saturate(1.4);
+  padding: 16px 18px 22px;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: #101319;
   box-shadow: var(--shadow-lg);
-  animation: sh-slide 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  animation: sh-slide 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) both;
 }
 @keyframes sh-slide {
   from {
@@ -1442,7 +1446,8 @@ kbd {
   padding: 6px;
   border-radius: 999px;
   background: rgb(52 58 59 / 0.96);
-  backdrop-filter: blur(16px);
+  background: #171b24;
+  border: 1px solid var(--line-2);
   color: #fff;
   box-shadow: 0 20px 50px -14px rgb(0 0 0 / 0.55);
   transform: translateX(-50%);
@@ -1544,7 +1549,7 @@ kbd {
   place-items: center;
   padding: 20px;
   background: rgb(5 8 8 / 0.66);
-  backdrop-filter: blur(4px);
+  background: rgb(8 10 14 / 0.72);
   animation: sh-fade 0.15s both;
 }
 .sh-dialog {

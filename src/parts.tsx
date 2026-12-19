@@ -79,10 +79,19 @@ export function Preview({
   const [error, setError] = useState("");
   const [visible, setVisible] = useState(false);
   useEffect(() => {
-    const observer = new IntersectionObserver(([e]) =>
-      setVisible(e.isIntersecting),
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom >= -240 && rect.top <= window.innerHeight + 240) {
+      setVisible(true);
+    }
+    const observer = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) setVisible(true);
+      },
+      { rootMargin: "240px" },
     );
-    if (ref.current) observer.observe(ref.current);
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
   useEffect(() => {

@@ -95,32 +95,36 @@ const pending: {
   reject: (e: unknown) => void;
   signal: AbortSignal;
 }[] = [];
-let running = false;
+let active = 0;
+const MAX_CONCURRENT = 4;
 let visible = true;
 export function setPreviewVisible(value: boolean) {
   visible = value;
   void invoke("work_visible", { visible: value }).catch(() => {});
   if (value) void drain();
 }
-async function drain() {
-  if (running || !visible) return;
-  running = true;
-  try {
-    while (pending.length && visible) {
-      const task = pending.shift()!;
-      if (task.signal.aborted) continue;
-      try {
-        const path = await invoke<string>("work_preview", {
-          id: task.id,
-          large: task.large,
-        });
-        if (!task.signal.aborted) task.resolve(convertFileSrc(path));
-      } catch (e) {
-        if (!task.signal.aborted) task.reject(e);
-      }
-    }
-  } finally {
-    running = false;
+function drain() {
+  if (!visible) return;
+  while (active < MAX_CONCURRENT && pending.length && visible) {
+    const task = pending.shift()!;
+    if (task.signal.aborted) continue;
+    active++;
+    invoke<string>("work_preview", {
+      id: task.id,
+      large: task.large,
+    })
+      .then(
+        (path) => {
+          if (!task.signal.aborted) task.resolve(convertFileSrc(path));
+        },
+        (e) => {
+          if (!task.signal.aborted) task.reject(e);
+        },
+      )
+      .finally(() => {
+        active--;
+        drain();
+      });
   }
 }
 export function preview(
@@ -138,13 +142,24 @@ export function preview(
 export const originalForPlayback = (id: number) =>
   invoke<string>("work_playback", { id }).then(convertFileSrc);
 
+export type PrintTone = {
+  exposure: number; // -1.0 .. +1.5 EV
+  shadows: number; // 0 .. 100 (lifts dark faces/shadows)
+  highlights: number; // -100 .. +100 (negative recovers bright sky)
+  contrast: number; // -30 .. +40
+  warmth: number; // -30 .. +30
+};
+export type PrintSheet = {
+  id: number;
+  x: number;
+  y: number;
+  whole: boolean;
+  copies: number;
+} & Partial<PrintTone>;
 export type Printer = { name: string; preferred: boolean; borderless: boolean };
 export const printers = () => invoke<Printer[]>("work_printers");
-export const print = (
-  sheet: { id: number; x: number; y: number; whole: boolean; copies: number },
-  printer: string,
-  fine: boolean,
-) => invoke<string>("work_print", { sheet, printer, fine });
+export const print = (sheet: PrintSheet, printer: string, fine: boolean) =>
+  invoke<string>("work_print", { sheet, printer, fine });
 export const printQueue = () => invoke<string[]>("work_print_queue");
 export const printCancel = (jobs: string[]) =>
   invoke<void>("work_print_cancel", { jobs });

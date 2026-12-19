@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import AVFoundation
 import AppKit
+import CoreImage
 import Photos
 
 func emit(_ object: [String: Any]) throws {
@@ -41,14 +42,50 @@ func facts(_ url: URL) -> [String: Any] {
     return out
 }
 
+/// Non-destructive print tone compensation (exposure, shadow lift, highlight recovery, contrast, warmth).
+func applyPrintTone(_ cg: CGImage, exposure: Double, shadows: Double, highlights: Double, contrast: Double, warmth: Double) -> CGImage {
+    let active = abs(exposure) > 0.001 || abs(shadows) > 0.5 || abs(highlights) > 0.5 || abs(contrast) > 0.5 || abs(warmth) > 0.5
+    guard active else { return cg }
+    var ci = CIImage(cgImage: cg)
+    if abs(exposure) > 0.001, let f = CIFilter(name: "CIExposureAdjust") {
+        f.setValue(ci, forKey: kCIInputImageKey)
+        f.setValue(min(1.5, max(-1.0, exposure)), forKey: kCIInputEVKey)
+        if let out = f.outputImage { ci = out }
+    }
+    if abs(shadows) > 0.5 || abs(highlights) > 0.5, let f = CIFilter(name: "CIHighlightShadowAdjust") {
+        f.setValue(ci, forKey: kCIInputImageKey)
+        f.setValue(min(1.0, max(0.0, shadows / 100.0)), forKey: "inputShadowAmount")
+        // Highlights slider: negative recovers bright skies/windows; positive lifts bright tones.
+        // CoreImage default inputHighlightAmount is 1.0 (0.0 compresses highlights strongly).
+        let hl = min(1.3, max(0.3, 1.0 + (highlights / 140.0)))
+        f.setValue(hl, forKey: "inputHighlightAmount")
+        if let out = f.outputImage { ci = out }
+    }
+    if abs(contrast) > 0.5, let f = CIFilter(name: "CIColorControls") {
+        f.setValue(ci, forKey: kCIInputImageKey)
+        f.setValue(min(1.4, max(0.7, 1.0 + (contrast / 100.0))), forKey: kCIInputContrastKey)
+        if let out = f.outputImage { ci = out }
+    }
+    if abs(warmth) > 0.5, let f = CIFilter(name: "CITemperatureAndTint") {
+        f.setValue(ci, forKey: kCIInputImageKey)
+        f.setValue(CIVector(x: 6500, y: 0), forKey: "inputNeutral")
+        f.setValue(CIVector(x: 6500 + min(30.0, max(-30.0, warmth)) * 45.0, y: 0), forKey: "inputTargetNeutral")
+        if let out = f.outputImage { ci = out }
+    }
+    let opts: [CIContextOption: Any] = CGColorSpace(name: CGColorSpace.sRGB).map { [.workingColorSpace: $0] } ?? [:]
+    let ctx = CIContext(options: opts)
+    return ctx.createCGImage(ci, from: ci.extent) ?? cg
+}
+
 /// A photo laid on a portrait sheet of exactly width × height pixels. Wide photos are turned to fill it.
-func sheet(_ url: URL, width: Int, height: Int, x: Double, y: Double, whole: Bool) throws -> CGImage {
+func sheet(_ url: URL, width: Int, height: Int, x: Double, y: Double, whole: Bool, exposure: Double = 0, shadows: Double = 0, highlights: Double = 0, contrast: Double = 0, warmth: Double = 0) throws -> CGImage {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-          let photo = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+          let rawPhoto = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: max(width, height) * 2
           ] as CFDictionary) else { try fail("This photo could not be prepared for printing") }
+    let photo = applyPrintTone(rawPhoto, exposure: exposure, shadows: shadows, highlights: highlights, contrast: contrast, warmth: warmth)
     let wide = photo.width > photo.height
     let w = Double(wide ? height : width), h = Double(wide ? width : height)
     let pw = Double(photo.width), ph = Double(photo.height)
@@ -142,8 +179,13 @@ func original(_ asset: PHAsset) -> PHAssetResource? {
         // One line of JSON per path, so a file that can't be read never hides the others.
         for path in args[2...] { try autoreleasepool { try emit(facts(URL(fileURLWithPath: path))) } }
     case "print":
-        guard args.count == 9, let w = Int(args[4]), let h = Int(args[5]), let x = Double(args[6]), let y = Double(args[7]) else { try fail("Missing print size") }
-        let page = try sheet(url, width: w, height: h, x: x, y: y, whole: args[8] == "whole")
+        guard args.count >= 9, let w = Int(args[4]), let h = Int(args[5]), let x = Double(args[6]), let y = Double(args[7]) else { try fail("Missing print size") }
+        let exposure = args.count > 9 ? (Double(args[9]) ?? 0) : 0
+        let shadows = args.count > 10 ? (Double(args[10]) ?? 0) : 0
+        let highlights = args.count > 11 ? (Double(args[11]) ?? 0) : 0
+        let contrast = args.count > 12 ? (Double(args[12]) ?? 0) : 0
+        let warmth = args.count > 13 ? (Double(args[13]) ?? 0) : 0
+        let page = try sheet(url, width: w, height: h, x: x, y: y, whole: args[8] == "whole", exposure: exposure, shadows: shadows, highlights: highlights, contrast: contrast, warmth: warmth)
         guard let output = CGImageDestinationCreateWithURL(URL(fileURLWithPath: args[3]) as CFURL, "public.jpeg" as CFString, 1, nil) else { try fail("Could not save the print") }
         CGImageDestinationAddImage(output, page, [kCGImageDestinationLossyCompressionQuality: 0.95, kCGImagePropertyDPIWidth: Double(w) / 4, kCGImagePropertyDPIHeight: Double(h) / 6] as CFDictionary)
         guard CGImageDestinationFinalize(output) else { try fail("Could not save the print") }

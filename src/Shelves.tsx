@@ -30,15 +30,16 @@ export type Layout = "wall" | "list" | "board";
 
 type Folder = api.Overview["folders"][number];
 const ORDER: Decision[] = ["", "keep", "maybe", "dispose"];
+// Vibrant, dimensional macOS / Spacedrive folder palette
 const HUES = [
-  "#5b9bf3",
-  "#f0834f",
-  "#37b48b",
-  "#d9ab35",
-  "#b488f0",
-  "#e8719f",
-  "#45b5c9",
-  "#9aa39f",
+  "#3b82f6",
+  "#10b981",
+  "#8b5cf6",
+  "#ec4899",
+  "#06b6d4",
+  "#eab308",
+  "#6366f1",
+  "#64748b",
 ];
 const leaf = (p: string) => p.split("/").filter(Boolean).pop() || p;
 const parent = (p: string) => p.slice(0, p.lastIndexOf("/"));
@@ -111,10 +112,19 @@ function FolderTile({
   const ref = useRef<HTMLButtonElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
-    const ob = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) setSeen(true);
-    });
-    if (ref.current) ob.observe(ref.current);
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom >= -200 && rect.top <= window.innerHeight + 200) {
+      setSeen(true);
+    }
+    const ob = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) setSeen(true);
+      },
+      { rootMargin: "200px" },
+    );
+    ob.observe(el);
     return () => ob.disconnect();
   }, []);
   const base: api.Browse = {
@@ -175,6 +185,21 @@ function FolderTile({
   );
 }
 
+/** Sculpted macOS-style folder icon for the sidebar rail. */
+function SidebarFolderIcon({ color }: { color: string }) {
+  return (
+    <svg className="sv-folder-ico" viewBox="0 0 20 17" width="18" height="15" aria-hidden>
+      <path
+        d="M1.5 3.2C1.5 2.1 2.4 1.2 3.5 1.2h4.1c.6 0 1.2.3 1.5.8l.9 1.2h6.5c1.1 0 2 .9 2 2v1.3H1.5V3.2Z"
+        fill={color}
+        opacity="0.78"
+      />
+      <rect x="1.5" y="4.5" width="17" height="11.3" rx="2.4" fill={color} />
+      <path d="M2.2 5.4h15.6" stroke="#fff" strokeOpacity="0.45" strokeWidth="0.9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Folders as a sidebar list, or as tiles for the ones directly inside a folder. */
 export function Folders({
   overview,
@@ -205,19 +230,22 @@ export function Folders({
       </div>
     );
   }
-  const row = (f: Folder, depth: number) => (
-    <button
-      key={f.path}
-      title={f.path}
-      className={`sh-folder ${current === f.path ? "on" : ""}`}
-      style={{ paddingLeft: 10 + depth * 16, "--c": hue(overview, f.path) } as CSSProperties}
-      onClick={() => onOpen(f.path)}
-    >
-      <i className="sv-glyph" />
-      <span>{leaf(f.path)}</span>
-      <small>{f.count.toLocaleString()}</small>
-    </button>
-  );
+  const row = (f: Folder, depth: number) => {
+    const c = hue(overview, f.path);
+    return (
+      <button
+        key={f.path}
+        title={f.path}
+        className={`sh-folder ${current === f.path ? "on" : ""}`}
+        style={{ paddingLeft: 10 + depth * 14, "--c": c } as CSSProperties}
+        onClick={() => onOpen(f.path)}
+      >
+        <SidebarFolderIcon color={c} />
+        <span>{leaf(f.path)}</span>
+        <small>{f.count.toLocaleString()}</small>
+      </button>
+    );
+  };
   const branch = (f: Folder, depth: number): React.ReactNode => [
     row(f, depth),
     under(current, f.path) && depth < 4

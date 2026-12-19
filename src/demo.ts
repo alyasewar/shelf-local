@@ -361,9 +361,7 @@ function paint(item: Item, large: boolean): Promise<string> {
     img.data[i + 2] += n;
   }
   g.putImageData(img, 0, 0);
-  return new Promise((res) =>
-    c.toBlob((b) => res(URL.createObjectURL(b!)), "image/jpeg", 0.86),
-  );
+  return Promise.resolve(c.toDataURL("image/jpeg", 0.86));
 }
 const painted = new Map<string, Promise<string>>();
 
