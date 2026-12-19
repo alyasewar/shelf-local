@@ -371,11 +371,15 @@ const history: Item[][] = [];
 const folders = () => {
   const map = new Map<string, { bytes: number; count: number }>();
   for (const i of items) {
-    const top = i.folder.split("/").slice(0, 4).join("/");
-    const f = map.get(top) ?? { bytes: 0, count: 0 };
-    f.bytes += i.size;
-    f.count += 1;
-    map.set(top, f);
+    // Every ancestor up to the source root, as the Rust side reports them.
+    const bits = i.folder.split("/");
+    for (let n = R.split("/").length; n <= bits.length; n++) {
+      const path = bits.slice(0, n).join("/");
+      const f = map.get(path) ?? { bytes: 0, count: 0 };
+      f.bytes += i.size;
+      f.count += 1;
+      map.set(path, f);
+    }
   }
   return [...map].map(([path, v]) => ({ path, ...v }));
 };

@@ -1,20 +1,22 @@
 # Shelf Local
 
-A private macOS organizer for reviewing files in place on portable storage. Four views: **Library**, **Triage**, **Free up space** and **Print tray**.
+A private macOS file manager for photo drives: see what's on them, decide what stays, and print the good ones. Files are reviewed in place and never imported.
 
-![Library](docs/library.jpg)
-![Triage](docs/triage.jpg)
+![Drives: recent files, how each folder fills the drive, and folders with their photos peeking out](docs/drives.jpg)
+![Board: drag files between Unreviewed, Keep, Maybe and Delete](docs/board.jpg)
+![Wall: photos by month, with a closer look open beside them](docs/wall.jpg)
 
 ## Using it
 
 1. Choose **Add a folder**. Start with a small folder on the drive. Shelf reads names, types and sizes and makes small previews. Originals are not imported, moved or rewritten.
-2. **Library** is a searchable masonry wall ("Search my shelf…"). Filter by type, screenshots, decision, folder or tag from the rail. Click a card for a closer look. Tick cards (or Cmd/Shift-click) to get the selection bar: Keep, Maybe, Delete, Print, Tag, file list, Review Trash.
-3. **Triage** shows unreviewed files one card at a time. Swipe or use the keys: → Keep, ← Delete later, ↑ Maybe, P Print, S skip, Cmd-Z undo. A decision only marks the catalog.
-4. **Free up space** shows catalog size, what is marked for deletion, the largest folders and the biggest files. You can also start an exact-duplicate scan on an inventoried folder. Duplicate groups never pick a file to delete for you.
-5. **Print tray** collects images marked Print. Copy the originals to a destination folder or export a CSV list. These are copies in the original format, not converted print-shop JPEGs.
-6. **Review Trash batch** lists every affected path, the total size, media companions and any Keep/Print flags. Confirming moves exactly those files to the macOS Trash. Shelf never empties the Trash.
+2. **Drives** shows each drive, how its folders fill it, and how many files in each still need a decision. Open a folder to go inside; the path at the top takes you back.
+3. **All files**, or any folder, has three layouts. **Wall** groups photos by month. **List** has columns for decision, tags, folder, size and date. **Board** has a column per decision, and you drag files between them. Filter by type, decision or tag, or search names and folders. Click a file for a closer look. Tick files (or Cmd/Shift-click) to get the selection bar: Keep, Maybe, Delete, Print, Tag, file list, Review Trash.
+4. **Triage** shows unreviewed files one card at a time. Swipe or use the keys: → Keep, ← Delete later, ↑ Maybe, P Print, S skip, Cmd-Z undo. A decision only marks the catalog.
+5. **Free up space** shows catalog size, what is marked for deletion, the largest folders and the biggest files. You can also start an exact-duplicate scan on an inventoried folder. Duplicate groups never pick a file to delete for you.
+6. **Print tray** collects images marked Print. Copy the originals to a destination folder or export a CSV list. These are copies in the original format, not converted print-shop JPEGs.
+7. **Review Trash batch** lists every affected path, the total size, media companions and any Keep/Print flags. Confirming moves exactly those files to the macOS Trash. Shelf never empties the Trash.
 
-Keyboard in Library: ←/→ move the closer look; K Keep, M Maybe, D Delete candidate, P toggle Print; / search; Esc close; Cmd-Z undo the latest catalog edit. Shelf remembers the last view and filters. Undo covers catalog edits, not completed file operations. To recover trashed originals, use Finder.
+Keyboard in All files: ←/→ move the closer look; K Keep, M Maybe, D Delete candidate, P toggle Print; / search; Esc close; Cmd-Z undo the latest catalog edit. Shelf remembers the last view, layout and filters. Undo covers catalog edits, not completed file operations. To recover trashed originals, use Finder.
 
 Jobs, sources (refresh, relink) and preview cache size are under **Drives & jobs** in the rail.
 
