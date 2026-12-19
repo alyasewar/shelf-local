@@ -125,6 +125,7 @@ function FolderTile({
     print: false,
     screenshot: false,
     tag: "",
+    camera: "",
     sort: "date",
     offset: 0,
   };

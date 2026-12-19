@@ -14,7 +14,10 @@ export type Job = {
   errors: number;
   detail: string;
 };
+export type Camera = { make: string; model: string; count: number };
 export type Overview = {
+  cameras: Camera[];
+  unread: number;
   total: number;
   bytes: number;
   candidates: number;
@@ -33,6 +36,7 @@ export type Browse = {
   print: boolean;
   screenshot: boolean;
   tag: string;
+  camera: string;
   sort: string;
   offset: number;
 };
@@ -133,3 +137,46 @@ export function preview(
 }
 export const originalForPlayback = (id: number) =>
   invoke<string>("work_playback", { id }).then(convertFileSrc);
+
+export type Printer = { name: string; preferred: boolean; borderless: boolean };
+export const printers = () => invoke<Printer[]>("work_printers");
+export const print = (
+  sheet: { id: number; x: number; y: number; whole: boolean; copies: number },
+  printer: string,
+  fine: boolean,
+) => invoke<string>("work_print", { sheet, printer, fine });
+export const printQueue = () => invoke<string[]>("work_print_queue");
+export const printCancel = (jobs: string[]) =>
+  invoke<void>("work_print_cancel", { jobs });
+
+export type ApplePhoto = {
+  id: string;
+  width: number;
+  height: number;
+  video: boolean;
+  date: string;
+};
+const apple = <T,>(op: string, album = "", offset = 0) =>
+  invoke<T>("work_photos", { op, album, offset });
+export const appleState = (ask: boolean) =>
+  apple<{ state: "allowed" | "limited" | "unasked" | "denied" }>(
+    ask ? "ask" : "state",
+  ).then((r) => r.state);
+export const appleAlbums = () =>
+  apple<{ albums: { id: string; name: string; count: number }[] }>(
+    "albums",
+  ).then((r) => r.albums);
+export const applePhotos = (album: string, offset: number) =>
+  apple<{ items: ApplePhoto[]; total: number }>("list", album, offset);
+export const appleCopy = (folder: string, id: string) =>
+  invoke<string>("work_photos_copy", { folder, id });
+let appleTurn: Promise<unknown> = Promise.resolve();
+/** One at a time, and not at all once the tile has gone. */
+export function applePreview(id: string, signal: AbortSignal): Promise<string> {
+  const next = appleTurn.then(() => {
+    if (signal.aborted) throw new Error("Gone");
+    return invoke<string>("work_photos_preview", { id }).then(convertFileSrc);
+  });
+  appleTurn = next.catch(() => {});
+  return next;
+}

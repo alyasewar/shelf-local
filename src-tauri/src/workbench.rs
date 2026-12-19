@@ -49,6 +49,7 @@ pub fn migrate(conn: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS export_staging(job_id INTEGER,asset_id INTEGER,path TEXT NOT NULL,identity TEXT NOT NULL,target TEXT NOT NULL DEFAULT '',PRIMARY KEY(job_id,asset_id));
         CREATE TABLE IF NOT EXISTS operation_log(id INTEGER PRIMARY KEY, asset_id INTEGER, operation TEXT NOT NULL, outcome TEXT NOT NULL, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS preview_failures(cache_key TEXT PRIMARY KEY, reason TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS media_facts(asset_id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_assets_size ON assets(size);
         CREATE INDEX IF NOT EXISTS idx_facts_source ON file_facts(source_id);
         ") .map_err(err)
@@ -58,16 +59,19 @@ pub fn recover() -> Result<(), String> {
     Ok(())
 }
 fn native(args: &[&str]) -> Result<JsonValue, String> {
+    serde_json::from_slice(&native_raw(args)?).map_err(err)
+}
+fn native_raw(args: &[&str]) -> Result<Vec<u8>, String> {
     let dir = app_db_path()?.parent().unwrap().join("native");
     fs::create_dir_all(&dir).map_err(err)?;
-    let helper = dir.join("shelf-media-v1");
+    let helper = dir.join("shelf-media-v2");
     // Build embeds the helper; extraction is serialized before any disk workers start.
     if !helper.exists() {
         return Err("Native helper not initialized".into());
     }
     let mut command = Command::new("/usr/bin/nice");
     command.args(["-n", "10"]).arg(helper).args(args);
-    let output = if args.first() == Some(&"preview") {
+    let output = if matches!(args.first(), Some(&"preview" | &"photos-preview")) {
         let mut child = command
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -92,12 +96,12 @@ fn native(args: &[&str]) -> Result<JsonValue, String> {
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).to_string());
     }
-    serde_json::from_slice(&output.stdout).map_err(err)
+    Ok(output.stdout)
 }
 pub fn install_helper() -> Result<(), String> {
     let dir = app_db_path()?.parent().unwrap().join("native");
     fs::create_dir_all(&dir).map_err(err)?;
-    let path = dir.join("shelf-media-v1");
+    let path = dir.join("shelf-media-v2");
     let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/shelf-media"));
     if fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
         let tmp = dir.join("shelf-media.tmp");
@@ -172,7 +176,15 @@ pub struct Folder {
     count: i64,
 }
 #[derive(Serialize)]
+pub struct Camera {
+    make: String,
+    model: String,
+    count: i64,
+}
+#[derive(Serialize)]
 pub struct Overview {
+    cameras: Vec<Camera>,
+    unread: i64,
     total: i64,
     bytes: i64,
     candidates: i64,
@@ -256,7 +268,25 @@ pub fn work_overview() -> Result<Overview, String> {
         .collect();
     folders.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.path.cmp(&b.path)));
     let (total,bytes,candidates,candidate_bytes,prints)=lib.conn.query_row("SELECT COUNT(*),COALESCE(SUM(size),0),COALESCE(SUM(decision='dispose'),0),COALESCE(SUM(CASE WHEN decision='dispose' THEN size ELSE 0 END),0),(SELECT COUNT(*) FROM review_flags f JOIN assets a ON a.id=f.asset_id WHERE f.print=1 AND a.missing=0) FROM assets WHERE missing=0",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(err)?;
+    let mut stmt = lib.conn.prepare("SELECT COALESCE(device_make,''),COALESCE(device_model,''),COUNT(*) FROM assets WHERE missing=0 AND kind IN('image','video') GROUP BY 1,2 ORDER BY 3 DESC,2").map_err(err)?;
+    let cameras = stmt
+        .query_map([], |r| {
+            Ok(Camera {
+                make: r.get(0)?,
+                model: r.get(1)?,
+                count: r.get(2)?,
+            })
+        })
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    let unread = lib
+        .conn
+        .query_row(&format!("SELECT COUNT(*) {UNREAD}"), [], |r| r.get(0))
+        .map_err(err)?;
     Ok(Overview {
+        cameras,
+        unread,
         total,
         bytes,
         candidates,
@@ -270,6 +300,9 @@ pub fn work_overview() -> Result<Overview, String> {
 }
 #[derive(Deserialize)]
 pub struct Browse {
+    /// A model name, or "-" for photos that don't say what took them.
+    #[serde(default)]
+    camera: String,
     q: String,
     folder: String,
     kind: String,
@@ -324,8 +357,8 @@ pub fn work_browse(filter: Browse) -> Result<Page, String> {
     let mut clauses = vec!["a.missing=0".to_string()];
     let mut values: Vec<Value> = vec![];
     if !filter.q.is_empty() {
-        clauses.push("(a.name LIKE ? OR a.path LIKE ?)".into());
-        for _ in 0..2 {
+        clauses.push("(a.name LIKE ? OR a.path LIKE ? OR COALESCE(a.device_make,'')||' '||COALESCE(a.device_model,'') LIKE ?)".into());
+        for _ in 0..3 {
             values.push(Value::Text(format!("%{}%", filter.q)));
         }
     }
@@ -338,6 +371,14 @@ pub fn work_browse(filter: Browse) -> Result<Page, String> {
     if filter.kind != "all" {
         clauses.push("a.kind=?".into());
         values.push(Value::Text(filter.kind));
+    }
+    if filter.camera == "-" {
+        clauses.push(
+            "a.kind IN('image','video') AND COALESCE(a.device_model,a.device_make,'')=''".into(),
+        );
+    } else if !filter.camera.is_empty() {
+        clauses.push("COALESCE(NULLIF(a.device_model,''),a.device_make)=?".into());
+        values.push(Value::Text(filter.camera));
     }
     if filter.decision != "all" {
         clauses.push("a.decision=?".into());
@@ -608,10 +649,14 @@ pub fn work_start(
     kind: String,
     path: String,
 ) -> Result<i64, String> {
-    if !["inventory", "duplicates"].contains(&kind.as_str()) {
+    if !["inventory", "duplicates", "details"].contains(&kind.as_str()) {
         return Err("Unknown job".into());
     }
-    let root = canonical_dir(&path)?;
+    let root = if kind == "details" {
+        PathBuf::from("All drives")
+    } else {
+        canonical_dir(&path)?
+    };
     let lib = db()?;
     let mut active = state.active.lock().map_err(err)?;
     if !active.is_empty() {
@@ -639,6 +684,8 @@ fn spawn_job(app: tauri::AppHandle, id: i64, kind: String, root: String, control
                 inventory(&lib, id, &root, &control)
             } else if kind == "duplicates" {
                 duplicates(&lib, id, &root, &control)
+            } else if kind == "details" {
+                details(&lib, id, &control)
             } else {
                 operation(&lib, id, &root, &control)
             };
@@ -881,7 +928,7 @@ fn inventory(lib: &Library, id: i64, root: &str, control: &AtomicU8) -> Result<(
                         .map_err(err)?;
                     let asset_id = lib.upsert_asset(&draft)?;
                     if old.is_some() || previous_source.as_deref() == Some("scan") {
-                        lib.conn.execute("UPDATE assets SET date_taken=NULL,year=NULL,width=NULL,height=NULL WHERE id=?",[asset_id]).map_err(err)?;
+                        lib.conn.execute("UPDATE assets SET date_taken=NULL,year=NULL,width=NULL,height=NULL,device_make=NULL,device_model=NULL WHERE id=?",[asset_id]).map_err(err)?;
                     }
                     lib.conn.execute("INSERT INTO file_facts(asset_id,source_id,relative,fingerprint) VALUES(?,?,?,?) ON CONFLICT(asset_id) DO UPDATE SET source_id=excluded.source_id,relative=excluded.relative,fingerprint=excluded.fingerprint",params![asset_id,source,path.strip_prefix(root).map_err(err)?.to_string_lossy(),fp]).map_err(err)?;
                     lib.conn
@@ -924,6 +971,87 @@ fn inventory(lib: &Library, id: i64, root: &str, control: &AtomicU8) -> Result<(
     if errors == 0 {
         lib.conn.execute("UPDATE assets SET missing=1 WHERE id IN(SELECT a.id FROM assets a JOIN file_facts f ON f.asset_id=a.id JOIN sources s ON s.id=f.source_id WHERE s.volume=? AND (a.folder=? OR substr(a.folder,1,length(?)+1)=?||'/') AND a.id NOT IN(SELECT asset_id FROM job_seen WHERE job_id=?))",params![uuid,root,root,root,id]).map_err(err)?;
     }
+    details(lib, id, control)
+}
+/// Photos and videos whose headers have not been read since they last changed.
+const UNREAD: &str = "FROM assets a JOIN file_facts f ON f.asset_id=a.id LEFT JOIN media_facts m ON m.asset_id=a.id AND m.fingerprint=f.fingerprint WHERE a.missing=0 AND a.kind IN('image','video') AND m.asset_id IS NULL";
+/// Reads the camera, date and size written in each file. Headers only: no previews, no writing.
+fn details(lib: &Library, id: i64, control: &AtomicU8) -> Result<(), String> {
+    let mut stmt = lib
+        .conn
+        .prepare(&format!("SELECT a.id,a.path,f.fingerprint {UNREAD}"))
+        .map_err(err)?;
+    let todo = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    let same = |path: &str, fp: &str| {
+        fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && fingerprint(&m) == fp)
+    };
+    let mut done = 0;
+    for batch in todo.chunks(32) {
+        checkpoint(lib, id, control)?;
+        // An unplugged drive or a changed file is left for the next inventory.
+        let batch: Vec<_> = batch.iter().filter(|(_, p, fp)| same(p, fp)).collect();
+        let mut args = vec!["facts"];
+        args.extend(batch.iter().map(|(_, p, _)| p.as_str()));
+        let mut found = if batch.is_empty() {
+            vec![]
+        } else {
+            read_facts(&args).unwrap_or_default()
+        };
+        if found.len() != batch.len() {
+            // One unreadable file stopped the group, so ask about each alone.
+            found = batch
+                .iter()
+                .map(|(_, p, _)| {
+                    read_facts(&["facts", p])
+                        .ok()
+                        .and_then(|mut v| v.pop())
+                        .unwrap_or_default()
+                })
+                .collect();
+        }
+        transaction(lib, || {
+            for ((asset, _, fp), v) in batch.iter().zip(&found) {
+                store_facts(lib, *asset, v)?;
+                lib.conn.execute("INSERT INTO media_facts(asset_id,fingerprint) VALUES(?,?) ON CONFLICT(asset_id) DO UPDATE SET fingerprint=excluded.fingerprint",params![asset,fp]).map_err(err)?;
+            }
+            done += batch.len();
+            lib.conn
+                .execute(
+                    "UPDATE disk_jobs SET detail=? WHERE id=?",
+                    params![
+                        format!("Reading cameras and dates, {done} of {}", todo.len()),
+                        id
+                    ],
+                )
+                .map_err(err)?;
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+fn read_facts(args: &[&str]) -> Result<Vec<JsonValue>, String> {
+    String::from_utf8_lossy(&native_raw(args)?)
+        .lines()
+        .map(|l| serde_json::from_str(l).map_err(err))
+        .collect()
+}
+fn store_facts(lib: &Library, id: i64, v: &JsonValue) -> Result<(), String> {
+    if v["screenshot"].as_bool() == Some(true) {
+        lib.conn.execute("INSERT INTO review_flags(asset_id,screenshot) VALUES(?,-2) ON CONFLICT(asset_id) DO UPDATE SET screenshot=-2 WHERE screenshot=-1",[id]).map_err(err)?;
+    }
+    let date = clean_date(v["date"].as_str());
+    let year = year_from_date(date.as_deref());
+    lib.conn.execute("UPDATE assets SET width=COALESCE(?,width),height=COALESCE(?,height),date_taken=COALESCE(?,date_taken),year=COALESCE(?,year),device_make=COALESCE(?,device_make),device_model=COALESCE(?,device_model) WHERE id=?",params![v["width"].as_i64(),v["height"].as_i64(),date,year,v["make"].as_str(),v["model"].as_str(),id]).map_err(err)?;
     Ok(())
 }
 fn sample_file(path: &str, meta: &fs::Metadata) -> Result<String, String> {
@@ -1224,12 +1352,7 @@ fn preview(id: i64, large: bool) -> Result<String, String> {
             }
             evict(CACHE_LIMIT.saturating_sub(len))?;
             fs::rename(&temp, &path).map_err(err)?;
-            if v["screenshot"].as_bool() == Some(true) {
-                lib.conn.execute("INSERT INTO review_flags(asset_id,screenshot) VALUES(?,-2) ON CONFLICT(asset_id) DO UPDATE SET screenshot=-2 WHERE screenshot=-1",[id]).map_err(err)?;
-            }
-            let date = clean_date(v["date"].as_str());
-            let year = year_from_date(date.as_deref());
-            lib.conn.execute("UPDATE assets SET width=COALESCE(?,width),height=COALESCE(?,height),date_taken=COALESCE(?,date_taken),year=COALESCE(?,year) WHERE id=?",params![v["width"].as_i64(),v["height"].as_i64(),date,year,id]).map_err(err)?;
+            store_facts(&lib, id, &v)?;
             Ok(path.to_string_lossy().into())
         }
         Err(e) => {
@@ -1243,6 +1366,237 @@ fn preview(id: i64, large: bool) -> Result<String, String> {
             Err(e)
         }
     }
+}
+fn print_tool(name: &str, args: &[&str]) -> Result<String, String> {
+    #[cfg(test)]
+    let dir = std::env::var("SHELF_TEST_PRINT_TOOLS").expect("tests never use the real printer");
+    #[cfg(not(test))]
+    let dir = "/usr/bin";
+    let output = Command::new(Path::new(&dir).join(name))
+        .env("LC_ALL", "C")
+        .args(args)
+        .output()
+        .map_err(err)?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into())
+}
+/// The printer's own name for a setting: the first choice of `key` that `pick` accepts.
+fn print_choice(options: &str, key: &str, pick: impl Fn(&str) -> bool) -> Option<String> {
+    let line = options.lines().find(|l| l.split('/').next() == Some(key))?;
+    line.split_once(':')?
+        .1
+        .split_whitespace()
+        .map(|w| w.trim_start_matches('*'))
+        .find(|w| pick(&w.to_lowercase()))
+        .map(String::from)
+}
+fn borderless(options: &str) -> Option<String> {
+    print_choice(options, "PageSize", |w| {
+        w.starts_with("4x6") && (w.contains("fullbleed") || w.contains("borderless"))
+    })
+}
+fn print_settings(options: &str, fine: bool) -> Result<Vec<String>, String> {
+    let page = borderless(options).ok_or("This printer doesn't offer borderless 4 × 6")?;
+    let mut set = vec![format!("PageSize={page}")];
+    let mut add = |key: &str, value: Option<String>| {
+        if let Some(v) = value {
+            set.push(format!("{key}={v}"));
+        }
+    };
+    add(
+        "MediaType",
+        print_choice(options, "MediaType", |w| w.contains("photographic-glossy"))
+            .or_else(|| print_choice(options, "MediaType", |w| w.contains("photo"))),
+    );
+    let quality = if fine { "high" } else { "normal" };
+    add(
+        "cupsPrintQuality",
+        print_choice(options, "cupsPrintQuality", |w| w == quality),
+    );
+    add(
+        "ColorModel",
+        print_choice(options, "ColorModel", |w| w == "rgb"),
+    );
+    add("Duplex", print_choice(options, "Duplex", |w| w == "none"));
+    Ok(set)
+}
+#[derive(Serialize)]
+pub struct Printer {
+    name: String,
+    preferred: bool,
+    borderless: bool,
+}
+#[tauri::command]
+pub async fn work_printers() -> Result<Vec<Printer>, String> {
+    tauri::async_runtime::spawn_blocking(printers)
+        .await
+        .map_err(err)?
+}
+fn printers() -> Result<Vec<Printer>, String> {
+    let preferred = print_tool("lpstat", &["-d"])
+        .ok()
+        .and_then(|s| s.rsplit_once(": ").map(|(_, n)| n.trim().to_string()));
+    Ok(print_tool("lpstat", &["-e"])
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .map(|name| Printer {
+            preferred: preferred.as_ref() == Some(&name),
+            borderless: print_tool("lpoptions", &["-p", &name, "-l"])
+                .is_ok_and(|o| borderless(&o).is_some()),
+            name,
+        })
+        .collect())
+}
+#[derive(Deserialize)]
+pub struct Sheet {
+    id: i64,
+    /// Which part of the photo stays in view when it is cropped, 0 to 1 from the top left.
+    x: f64,
+    y: f64,
+    whole: bool,
+    copies: u8,
+}
+/// Prints one photo on 4 × 6 borderless paper and returns the print queue's name for the job.
+#[tauri::command]
+pub async fn work_print(sheet: Sheet, printer: String, fine: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || print_sheet(sheet, &printer, fine))
+        .await
+        .map_err(err)?
+}
+fn print_sheet(sheet: Sheet, printer: &str, fine: bool) -> Result<String, String> {
+    if !(1..=20).contains(&sheet.copies) {
+        return Err("Print between 1 and 20 copies".into());
+    }
+    if !printers()?.iter().any(|p| p.name == printer) {
+        return Err("That printer is no longer available".into());
+    }
+    let settings = print_settings(&print_tool("lpoptions", &["-p", printer, "-l"])?, fine)?;
+    let lib = db()?;
+    let asset = lib.get_asset(sheet.id)?;
+    if asset.kind != "image" {
+        return Err("Only photos can be printed".into());
+    }
+    validate(&lib, &asset)?;
+    let dir = app_db_path()?.parent().unwrap().join("printing");
+    fs::create_dir_all(&dir).map_err(err)?;
+    let page = dir.join(format!("{}-{}.jpg", std::process::id(), sheet.id));
+    let file = page.to_string_lossy().to_string();
+    // 450 dots an inch at Normal, 600 at Fine.
+    let (w, h) = if fine {
+        ("2400", "3600")
+    } else {
+        ("1800", "2700")
+    };
+    let result = native(&[
+        "print",
+        &asset.path,
+        &file,
+        w,
+        h,
+        &sheet.x.to_string(),
+        &sheet.y.to_string(),
+        if sheet.whole { "whole" } else { "fill" },
+    ])
+    .and_then(|_| {
+        let copies = sheet.copies.to_string();
+        let mut args = vec!["-d", printer, "-n", &copies, "-t", &asset.name];
+        for s in &settings {
+            args.extend(["-o", s]);
+        }
+        args.extend(["--", &file]);
+        print_tool("lp", &args)
+    });
+    // lp keeps its own copy of the page.
+    let _ = fs::remove_file(&page);
+    let job = result?
+        .split_whitespace()
+        .find(|w| {
+            w.starts_with(printer)
+                && w.rsplit('-')
+                    .next()
+                    .is_some_and(|n| n.parse::<u32>().is_ok())
+        })
+        .map(String::from)
+        .ok_or("The printer didn't confirm this photo. Check its queue before trying again.")?;
+    lib.conn
+        .execute(
+            "INSERT INTO operation_log(asset_id,operation,outcome,created_at) VALUES(?,'print',?,?)",
+            params![asset.id, format!("sent to {job}"), now_string()],
+        )
+        .map_err(err)?;
+    Ok(job)
+}
+/// Jobs the printer still holds, so the tray can show which photos have come out.
+#[tauri::command]
+pub async fn work_print_queue() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        Ok(print_tool("lpstat", &["-o"])?
+            .lines()
+            .filter_map(|l| l.split_whitespace().next().map(String::from))
+            .collect())
+    })
+    .await
+    .map_err(err)?
+}
+#[tauri::command]
+pub async fn work_print_cancel(jobs: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        for job in jobs.iter().filter(|j| !j.starts_with('-')) {
+            print_tool("cancel", &[job])?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Apple Photos, read only. `ask` shows the macOS permission question; nothing else does.
+#[tauri::command]
+pub async fn work_photos(op: String, album: String, offset: u32) -> Result<JsonValue, String> {
+    tauri::async_runtime::spawn_blocking(move || match op.as_str() {
+        "state" => native(&["photos-state", "quiet"]),
+        "ask" => native(&["photos-state", "ask"]),
+        "albums" => native(&["photos-albums", "-"]),
+        "list" => native(&["photos-list", &album, &offset.to_string()]),
+        _ => Err("Unknown request".into()),
+    })
+    .await
+    .map_err(err)?
+}
+#[tauri::command]
+pub async fn work_photos_preview(id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        id.hash(&mut hasher);
+        let path = cache_dir()?.join(format!("photos-{:x}.jpg", hasher.finish()));
+        if !path.exists() {
+            let temp = path.with_extension("tmp");
+            if let Err(e) = native(&["photos-preview", &id, &temp.to_string_lossy(), "480"]) {
+                let _ = fs::remove_file(&temp);
+                return Err(e);
+            }
+            evict(CACHE_LIMIT.saturating_sub(fs::metadata(&temp).map_err(err)?.len()))?;
+            fs::rename(&temp, &path).map_err(err)?;
+        }
+        Ok(path.to_string_lossy().into())
+    })
+    .await
+    .map_err(err)?
+}
+#[tauri::command]
+pub async fn work_photos_copy(folder: String, id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = canonical_dir(&folder)?;
+        let done = native(&["photos-copy", &folder.to_string_lossy(), &id])?;
+        Ok(done["path"].as_str().unwrap_or_default().to_string())
+    })
+    .await
+    .map_err(err)?
 }
 #[tauri::command]
 pub async fn work_relink(
@@ -1857,9 +2211,110 @@ mod tests {
             print: false,
             screenshot: false,
             tag: String::new(),
+            camera: String::new(),
             sort: "size".into(),
             offset: 0,
         }
+    }
+
+    #[test]
+    fn cameras_are_read_from_headers_and_can_be_filtered() {
+        let f = Fixture::new();
+        f.file("a.jpg", include_bytes!("../tests/fixtures/camera.jpg"));
+        f.file("b.jpg", include_bytes!("../tests/fixtures/image.jpg"));
+        f.file("broken.jpg", b"not a photo");
+        f.file("notes.txt", b"hello");
+        f.scan();
+        let o = work_overview().unwrap();
+        assert_eq!(o.unread, 0);
+        let seen: Vec<_> = o
+            .cameras
+            .iter()
+            .map(|c| (c.model.as_str(), c.count))
+            .collect();
+        assert_eq!(seen, [("", 2), ("iPhone 15 Pro", 1)]);
+        let names = |camera: &str, q: &str| {
+            let mut b = filter();
+            b.camera = camera.into();
+            b.q = q.into();
+            b.sort = "name".into();
+            let page = work_browse(b).unwrap();
+            page.items
+                .into_iter()
+                .map(|i| i.asset.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("iPhone 15 Pro", ""), ["a.jpg"]);
+        assert_eq!(names("-", ""), ["b.jpg", "broken.jpg"]);
+        assert_eq!(names("", "iphone"), ["a.jpg"]);
+        // A replaced file loses the camera of the one it replaced.
+        f.file("a.jpg", include_bytes!("../tests/fixtures/image.jpg"));
+        f.scan();
+        assert!(names("iPhone 15 Pro", "").is_empty());
+    }
+    #[test]
+    fn prints_borderless_four_by_six_without_touching_the_original() {
+        let f = Fixture::new();
+        let bytes = include_bytes!("../tests/fixtures/camera.jpg");
+        let photo = f.file("wide.jpg", bytes);
+        f.scan();
+        let tools = f.root.join("tools");
+        fs::create_dir_all(&tools).unwrap();
+        let tool = |name: &str, script: &str| {
+            let p = tools.join(name);
+            fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(p, fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        tool("lpstat", "case $1 in -d) echo 'system default destination: Photo_1';; -e) printf 'Photo_1\nOffice\n';; -o) echo 'Photo_1-7 me 1 now';; esac");
+        tool("lpoptions", "[ $2 = Office ] && echo 'PageSize/Media Size: *A4 4x6' || printf 'PageSize/Media Size: *A4 4x6 4x6.Fullbleed\\nMediaType/MediaType: *any photographic-glossy\\ncupsPrintQuality/Quality: Draft *Normal High\\nColorModel/Color Mode: Gray *RGB\\nDuplex/2-Sided: None *DuplexNoTumble\\n'");
+        let out = f.root.join("sent");
+        tool("lp", &format!("echo \"$@\" > '{0}.txt'; for x; do last=$x; done; cp \"$last\" '{0}.jpg'; echo 'request id is Photo_1-7 (1 file(s))'", out.display()));
+        std::env::set_var("SHELF_TEST_PRINT_TOOLS", &tools);
+        let found = printers().unwrap();
+        assert_eq!(
+            found
+                .iter()
+                .map(|p| (p.name.as_str(), p.preferred, p.borderless))
+                .collect::<Vec<_>>(),
+            [("Photo_1", true, true), ("Office", false, false)]
+        );
+        let sheet = |copies| Sheet {
+            id: f.id(&photo),
+            x: 0.5,
+            y: 0.5,
+            whole: false,
+            copies,
+        };
+        assert_eq!(print_sheet(sheet(2), "Photo_1", true).unwrap(), "Photo_1-7");
+        let sent = fs::read_to_string(out.with_extension("txt")).unwrap();
+        for want in [
+            "-d Photo_1 -n 2",
+            "PageSize=4x6.Fullbleed",
+            "MediaType=photographic-glossy",
+            "cupsPrintQuality=High",
+            "ColorModel=RGB",
+            "Duplex=None",
+        ] {
+            assert!(sent.contains(want), "{want} missing from {sent}");
+        }
+        let page = read_facts(&["facts", out.with_extension("jpg").to_str().unwrap()]).unwrap();
+        assert_eq!(
+            (page[0]["width"].as_i64(), page[0]["height"].as_i64()),
+            (Some(2400), Some(3600))
+        );
+        assert_eq!(fs::read(&photo).unwrap(), bytes);
+        assert_eq!(
+            fs::read_dir(f.root.join("catalog/printing"))
+                .unwrap()
+                .count(),
+            0
+        );
+        assert!(print_sheet(sheet(1), "Office", false)
+            .unwrap_err()
+            .contains("borderless"));
+        assert!(print_sheet(sheet(1), "Elsewhere", false).is_err());
+        assert!(print_sheet(sheet(0), "Photo_1", false).is_err());
+        std::env::remove_var("SHELF_TEST_PRINT_TOOLS");
     }
 
     #[test]

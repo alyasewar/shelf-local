@@ -19,6 +19,19 @@ export function when(d: string | null) {
   if (!y) return "Date unknown";
   return `${day} ${MONTHS[m - 1]} ${y}`;
 }
+/** "Apple" + "iPhone 15 Pro" reads better as "iPhone 15 Pro"; "NIKON CORPORATION" + "NIKON D750" as "Nikon D750". */
+export function cameraName(make: string | null, model: string | null) {
+  const brand = (make ?? "").trim().split(/[\s,]+/)[0];
+  const name = (model ?? "").trim();
+  if (!name) return brand;
+  const nice = brand.length > 3 && brand === brand.toUpperCase() ? brand[0] + brand.slice(1).toLowerCase() : brand;
+  if (!brand || brand === "Apple") return name;
+  if (name.toLowerCase().startsWith(brand.toLowerCase())) return nice + name.slice(brand.length);
+  return `${nice} ${name}`;
+}
+export const isPhone = (make: string | null, model: string | null) =>
+  /iphone|ipad|pixel|galaxy|^sm-|phone|huawei|xiaomi|oneplus|oppo|redmi|honor/i.test(`${make} ${model}`) ||
+  /^(samsung|google)$/i.test((make ?? "").trim());
 const TAG_COLORS = [
   "#ff5a1f",
   "#2f6df6",

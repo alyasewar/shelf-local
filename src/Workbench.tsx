@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  Camera,
   Check,
   CircleHelp,
   Copy,
@@ -13,7 +14,7 @@ import {
   FolderPlus,
   HardDrive,
   Heart,
-  Image as ImageIcon,
+  Images,
   Layers,
   LayoutGrid,
   LibraryBig,
@@ -27,12 +28,15 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  Smartphone,
   SkipForward,
   Trash2,
   Undo2,
   X,
 } from "lucide-react";
 import { AdvancedTools } from "./AdvancedTools";
+import { ApplePhotos } from "./ApplePhotos";
+import { PrintTray } from "./PrintTray";
 import {
   getStats,
   openAsset,
@@ -44,7 +48,9 @@ import * as api from "./lib/workbench";
 import {
   aspect,
   bytes,
+  cameraName,
   DECISION_LABEL,
+  isPhone,
   Preview,
   tagColor,
   when,
@@ -62,9 +68,10 @@ import {
 } from "./Shelves";
 import "./styles/workbench.css";
 import "./styles/shelves.css";
+import "./styles/print.css";
 
-type View = "home" | "library" | "triage" | "space" | "print";
-const VIEWS: View[] = ["home", "library", "triage", "space", "print"];
+type View = "home" | "library" | "triage" | "space" | "print" | "apple";
+const VIEWS: View[] = ["home", "library", "triage", "space", "print", "apple"];
 const STORE = "shelf-workbench-v2";
 const PAGE = 72;
 const empty: api.Browse = {
@@ -75,6 +82,7 @@ const empty: api.Browse = {
   print: false,
   screenshot: false,
   tag: "",
+  camera: "",
   sort: "date",
   offset: 0,
 };
@@ -106,6 +114,8 @@ function JobRow({
       ? "Folder inventory"
       : job.kind === "duplicates"
         ? "Exact duplicates"
+        : job.kind === "details"
+          ? "Cameras and dates"
         : "File operation";
   return (
     <div className={`sh-job ${job.status}`}>
@@ -475,7 +485,7 @@ export function Workbench() {
     queryFn: () => getStats().catch(() => null),
   });
   const effective: api.Browse =
-    view === "home"
+    view === "home" || view === "apple"
       ? empty
       : view === "print"
       ? { ...empty, print: true, kind: "image", offset: filter.offset }
@@ -784,6 +794,19 @@ export function Workbench() {
 
   const tags = library.data?.tags.filter((t) => t.count > 0) ?? [];
   const unreviewed = library.data?.unreviewed;
+  const cameras = (o?.cameras ?? []).filter((c) => c.model || c.make);
+  const noCamera = (o?.cameras ?? []).find((c) => !c.model && !c.make)?.count ?? 0;
+  const cameraLabel = (key: string) => {
+    if (key === "-") return "Not recorded";
+    const c = cameras.find((x) => (x.model || x.make) === key);
+    return c ? cameraName(c.make, c.model) : key;
+  };
+  const cameraOn = (key: string) =>
+    (view === "library" || view === "triage") && filter.camera === key;
+  const showCamera = (key: string) => {
+    if (view !== "library" && view !== "triage") setView("library");
+    changeFilter({ camera: cameraOn(key) ? "" : key });
+  };
   const nav: [View, typeof LibraryBig, string, string | number | undefined][] =
     [
       ["home", HardDrive, "Drives", undefined],
@@ -796,6 +819,7 @@ export function Workbench() {
         o?.candidate_bytes ? bytes(o.candidate_bytes) : undefined,
       ],
       ["print", Printer, "Print tray", o?.prints || undefined],
+      ["apple", Images, "Apple Photos", undefined],
     ];
   const kinds: [string, string][] = [
     ["all", "Everything"],
@@ -875,6 +899,12 @@ export function Workbench() {
           {filter.tag} <X size={12} />
         </button>
       )}
+      {filter.camera && (
+        <button className="on tag" onClick={() => changeFilter({ camera: "" })}>
+          <Camera size={13} />
+          {cameraLabel(filter.camera)} <X size={12} />
+        </button>
+      )}
       {filter.folder && view !== "library" && (
         <button className="on tag" onClick={() => changeFilter({ folder: "" })}>
           <FolderOpen size={12} />
@@ -909,13 +939,13 @@ export function Workbench() {
               key={id}
               className={
                 view === id &&
-                !(id === "library" && (filter.folder || filter.tag))
+                !(id === "library" && (filter.folder || filter.tag || filter.camera))
                   ? "on"
                   : ""
               }
               onClick={() => {
                 navigate(id);
-                if (id === "library") changeFilter({ folder: "", tag: "" });
+                if (id === "library") changeFilter({ folder: "", tag: "", camera: "" });
               }}
             >
               <Icon size={16} />
@@ -946,6 +976,41 @@ export function Workbench() {
             }
           />
         </div>
+        {(cameras.length > 0 || (o?.unread ?? 0) > 0) && (
+          <div className="sh-rail-block">
+            <div className="sh-rail-label">Taken with</div>
+            <div className="sh-tagcloud sh-cameras">
+              {cameras.slice(0, 12).map((c) => {
+                const key = c.model || c.make;
+                const Icon = isPhone(c.make, c.model) ? Smartphone : Camera;
+                return (
+                  <button key={`${c.make}${c.model}`} className={cameraOn(key) ? "on" : ""} aria-pressed={cameraOn(key)} onClick={() => showCamera(key)}>
+                    <Icon size={15} />
+                    <span>{cameraName(c.make, c.model)}</span>
+                    <small>{c.count.toLocaleString()}</small>
+                  </button>
+                );
+              })}
+              {cameras.length > 0 && noCamera > 0 && (
+                <button className={cameraOn("-") ? "on" : ""} aria-pressed={cameraOn("-")} onClick={() => showCamera("-")}>
+                  <CircleHelp size={15} />
+                  <span>Not recorded</span>
+                  <small>{noCamera.toLocaleString()}</small>
+                </button>
+              )}
+              {(o?.unread ?? 0) > 0 && !blocked && (
+                <button
+                  className="sh-read"
+                  disabled={busy}
+                  title="Reads the camera and date written in each photo. Nothing is changed."
+                  onClick={() => void task(() => api.start("details", ""), "Reading cameras and dates. You can keep working.")}
+                >
+                  Read {o!.unread.toLocaleString()} more photos
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {tags.length > 0 && (
           <div className="sh-rail-block">
             <div className="sh-rail-label">Tags</div>
@@ -981,6 +1046,8 @@ export function Workbench() {
                   ? "Inventory"
                   : j.kind === "duplicates"
                     ? "Duplicate scan"
+                    : j.kind === "details"
+                      ? "Reading cameras"
                     : "File operation"}{" "}
                 · {j.status}
                 <small>{j.current.toLocaleString()} processed</small>
@@ -1018,8 +1085,8 @@ export function Workbench() {
             <label className="sh-search">
               <Search size={16} />
               <input
-                aria-label="Search filenames and paths"
-                placeholder="Search names and folders"
+                aria-label="Search names, folders and cameras"
+                placeholder="Search names, folders, cameras"
                 value={view === "library" ? filter.q : ""}
                 onChange={(e) => {
                   if (view === "home") {
@@ -1102,7 +1169,7 @@ export function Workbench() {
             <Folders
               tiles
               overview={o}
-              inside={filter.q || filter.tag ? undefined : filter.folder}
+              inside={filter.q || filter.tag || filter.camera ? undefined : filter.folder}
               current=""
               onOpen={openFolder}
             />
@@ -1419,36 +1486,23 @@ export function Workbench() {
           <>
             <header className="sh-head">
               <div>
-                <h1>
-                  Print tray <em>off the drive, into your hands</em>
-                </h1>
-                <p>
-                  Copies of the originals go to a folder you choose, ready for
-                  a print shop. Nothing is overwritten.
-                </p>
+                <h1>Print tray</h1>
+                <p>Drag a photo to choose what stays in the picture. Originals are never changed.</p>
               </div>
               <div className="sh-row">
                 <button
                   className="sh-ghost"
                   disabled={!items.length || busy}
-                  onClick={() =>
-                    void list(selected.length ? selected : items.map((i) => i.id))
-                  }
+                  onClick={() => void list(items.map((i) => i.id))}
                 >
                   <ListChecks size={15} /> Export list
                 </button>
                 <button
-                  className="sh-solid"
+                  className="sh-ghost"
                   disabled={!items.length || busy}
-                  onClick={() =>
-                    void prepare(
-                      "export",
-                      selected.length ? selected : items.map((i) => i.id),
-                    )
-                  }
+                  onClick={() => void prepare("export", items.map((i) => i.id))}
                 >
-                  <Printer size={15} /> Copy{" "}
-                  {selected.length ? selected.length : items.length} originals
+                  <Copy size={15} /> Copy originals for a print shop
                 </button>
               </div>
             </header>
@@ -1463,31 +1517,31 @@ export function Workbench() {
                 <p>Press P on any photo, in the library or in triage.</p>
               </div>
             ) : (
-              <div className="sh-tray">
-                {items.map((i, n) => (
-                  <figure
-                    key={i.id}
-                    className={`sh-print ${selected.includes(i.id) ? "selected" : ""}`}
-                    style={{ "--tilt": `${((n * 37) % 7) - 3}deg` } as CSSProperties}
-                  >
-                    <button onClick={() => setFocus(i.id)}>
-                      <Preview item={i} ratio={aspect(i)} />
-                    </button>
-                    <figcaption>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${i.name}`}
-                        checked={selected.includes(i.id)}
-                        onChange={(e) => select(i.id, e.target.checked, false)}
-                      />
-                      <span>{i.name}</span>
-                      <small>{when(i.date_taken)}</small>
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
+              <PrintTray
+                items={items}
+                onOpen={setFocus}
+                say={say}
+                onRemove={(ids) => void task(() => api.editItems({ ids, print: false }), ids.length > 1 ? "Taken out of the tray." : undefined)}
+              />
             )}
             {total > PAGE && pageNav}
+          </>
+        )}
+
+        {view === "apple" && (
+          <>
+            <header className="sh-head">
+              <div>
+                <h1>Apple Photos</h1>
+              </div>
+            </header>
+            <ApplePhotos
+              say={say}
+              onCopied={(folder) => {
+                void task(() => api.start("inventory", folder));
+                openFolder(folder);
+              }}
+            />
           </>
         )}
       </main>
@@ -1564,13 +1618,17 @@ export function Workbench() {
                   </dd>
                 </>
               )}
-              {(active.device_make || active.device_model) && (
+              {active.kind !== "file" && (
                 <>
-                  <dt>Camera</dt>
+                  <dt>Taken with</dt>
                   <dd>
-                    {[active.device_make, active.device_model]
-                      .filter(Boolean)
-                      .join(" ")}
+                    {active.device_make || active.device_model ? (
+                      <button className="sh-link" title="Show everything from this camera" onClick={() => showCamera(active.device_model || active.device_make || "")}>
+                        {cameraName(active.device_make, active.device_model)}
+                      </button>
+                    ) : (
+                      "Not recorded"
+                    )}
                   </dd>
                 </>
               )}

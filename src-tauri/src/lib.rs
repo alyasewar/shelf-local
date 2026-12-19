@@ -1916,6 +1916,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             workbench::work_playback,
             workbench::work_overview,
+            workbench::work_printers,
+            workbench::work_print,
+            workbench::work_print_queue,
+            workbench::work_print_cancel,
+            workbench::work_photos,
+            workbench::work_photos_preview,
+            workbench::work_photos_copy,
             workbench::work_browse,
             workbench::work_edit,
             workbench::work_undo,
