@@ -1,16 +1,22 @@
 # Shelf Local
 
-A private macOS organizer for reviewing files in place on portable storage. The main workflow is **Free up space → Review memories → Print collection**.
+A private macOS organizer for reviewing files in place on portable storage. Four views: **Library**, **Triage**, **Free up space** and **Print tray**.
+
+![Library](docs/library.jpg)
+![Triage](docs/triage.jpg)
 
 ## Using it
 
-1. Open the built app and choose **Add a folder**. Start with a small folder on the drive. This inventories names, types, and sizes without importing originals.
-2. In **Free up space**, sort largest first or explicitly start an exact-duplicate scan on an inventoried folder. Folder totals include descendants. Duplicate groups never automatically pick a file to delete.
-3. In **Review memories**, inspect files, select batches, add tags or collections, and mark Keep, Maybe, or Delete candidate. Print is independent of those decisions. Screenshot suggestions use filename and available metadata clues; the inspector allows correction.
-4. In **Print collection**, select images and copy originals to a destination folder, or export a CSV file list. These are original-format copies, not converted print-shop JPEGs.
-5. **Review Trash batch** shows every affected path, total size, media companions, and Keep/Print flags. Confirming moves the listed files to macOS Trash. Shelf does not empty Trash or claim those bytes have already been reclaimed.
+1. Choose **Add a folder**. Start with a small folder on the drive. Shelf reads names, types and sizes and makes small previews. Originals are not imported, moved or rewritten.
+2. **Library** is a searchable masonry wall ("Search my shelf…"). Filter by type, screenshots, decision, folder or tag from the rail. Click a card for a closer look. Tick cards (or Cmd/Shift-click) to get the selection bar: Keep, Maybe, Delete, Print, Tag, file list, Review Trash.
+3. **Triage** shows unreviewed files one card at a time. Swipe or use the keys: → Keep, ← Delete later, ↑ Maybe, P Print, S skip, Cmd-Z undo. A decision only marks the catalog.
+4. **Free up space** shows catalog size, what is marked for deletion, the largest folders and the biggest files. You can also start an exact-duplicate scan on an inventoried folder. Duplicate groups never pick a file to delete for you.
+5. **Print tray** collects images marked Print. Copy the originals to a destination folder or export a CSV list. These are copies in the original format, not converted print-shop JPEGs.
+6. **Review Trash batch** lists every affected path, the total size, media companions and any Keep/Print flags. Confirming moves exactly those files to the macOS Trash. Shelf never empties the Trash.
 
-Keyboard: left/right arrows inspect files; K = Keep, M = Maybe, D = Delete candidate, P = toggle Print, Cmd-Z = undo the latest catalog edit. The last view, filters, page, and inspected file are remembered. Undo covers catalog edits, not completed file operations; recover trashed originals through Finder.
+Keyboard in Library: ←/→ move the closer look; K Keep, M Maybe, D Delete candidate, P toggle Print; / search; Esc close; Cmd-Z undo the latest catalog edit. Shelf remembers the last view and filters. Undo covers catalog edits, not completed file operations. To recover trashed originals, use Finder.
+
+Jobs, sources (refresh, relink) and preview cache size are under **Drives & jobs** in the rail.
 
 For an existing Shelf catalog, add its source folder once to establish source identities and enable cached previews and file operations. Existing tags, ratings, decisions, and digiKam metadata are preserved. The first migration of a populated legacy catalog creates `shelf-before-workbench.db` beside the database.
 
@@ -41,7 +47,7 @@ A locally built development app is available at `src-tauri/target/debug/bundle/m
 
 For isolated development, set `SHELF_LOCAL_DATA_DIR` to a temporary directory before launching. This changes the catalog/cache location. Never point test operations at personal photos.
 
-`npm run dev` with `http://127.0.0.1:1420/?demo` enables synthetic UI fixtures in development only. It does not open originals or perform file operations. Production builds do not include the fixture loader.
+`npm run dev` with `http://127.0.0.1:1420/?demo` enables synthetic UI fixtures in development only. Previews in that mode are drawn on a canvas from the fixture names. It does not open originals or perform file operations. Production builds do not include the fixture loader.
 
 ## Verification
 
