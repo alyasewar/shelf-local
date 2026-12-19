@@ -52,12 +52,11 @@ func applyPrintTone(_ cg: CGImage, exposure: Double, shadows: Double, highlights
         f.setValue(min(1.5, max(-1.0, exposure)), forKey: kCIInputEVKey)
         if let out = f.outputImage { ci = out }
     }
-    if abs(shadows) > 0.5 || abs(highlights) > 0.5, let f = CIFilter(name: "CIHighlightShadowAdjust") {
+    if abs(shadows) > 0.5 || highlights < -0.5, let f = CIFilter(name: "CIHighlightShadowAdjust") {
         f.setValue(ci, forKey: kCIInputImageKey)
         f.setValue(min(1.0, max(0.0, shadows / 100.0)), forKey: "inputShadowAmount")
-        // Highlights slider: negative recovers bright skies/windows; positive lifts bright tones.
-        // CoreImage default inputHighlightAmount is 1.0 (0.0 compresses highlights strongly).
-        let hl = min(1.3, max(0.3, 1.0 + (highlights / 140.0)))
+        // Highlights slider (-100..0): negative recovers bright skies/windows on glossy paper.
+        let hl = min(1.0, max(0.3, 1.0 + (min(0.0, highlights) / 140.0)))
         f.setValue(hl, forKey: "inputHighlightAmount")
         if let out = f.outputImage { ci = out }
     }
@@ -68,13 +67,14 @@ func applyPrintTone(_ cg: CGImage, exposure: Double, shadows: Double, highlights
     }
     if abs(warmth) > 0.5, let f = CIFilter(name: "CITemperatureAndTint") {
         f.setValue(ci, forKey: kCIInputImageKey)
-        f.setValue(CIVector(x: 6500, y: 0), forKey: "inputNeutral")
-        f.setValue(CIVector(x: 6500 + min(30.0, max(-30.0, warmth)) * 45.0, y: 0), forKey: "inputTargetNeutral")
+        // Raising inputNeutral above target 6500K shifts output warmer (amber); lowering shifts cooler.
+        f.setValue(CIVector(x: 6500 + min(30.0, max(-30.0, warmth)) * 45.0, y: 0), forKey: "inputNeutral")
+        f.setValue(CIVector(x: 6500, y: 0), forKey: "inputTargetNeutral")
         if let out = f.outputImage { ci = out }
     }
     let opts: [CIContextOption: Any] = CGColorSpace(name: CGColorSpace.sRGB).map { [.workingColorSpace: $0] } ?? [:]
     let ctx = CIContext(options: opts)
-    return ctx.createCGImage(ci, from: ci.extent) ?? cg
+    return ctx.createCGImage(ci, from: CGRect(x: 0, y: 0, width: cg.width, height: cg.height)) ?? cg
 }
 
 /// A photo laid on a portrait sheet of exactly width × height pixels. Wide photos are turned to fill it.

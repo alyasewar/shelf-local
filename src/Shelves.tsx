@@ -115,12 +115,16 @@ function FolderTile({
     const el = ref.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    if (rect.bottom >= -200 && rect.top <= window.innerHeight + 200) {
+    if (rect.width > 0 && rect.height > 0 && rect.bottom >= -200 && rect.top <= window.innerHeight + 200) {
       setSeen(true);
+      return;
     }
     const ob = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) setSeen(true);
+        if (e.isIntersecting) {
+          setSeen(true);
+          ob.disconnect();
+        }
       },
       { rootMargin: "200px" },
     );

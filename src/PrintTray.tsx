@@ -140,7 +140,7 @@ function Sheet({
   const tuned = hasTone(setup);
 
   function down(e: ReactPointerEvent) {
-    if (disabled) return;
+    if (disabled || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, from: setup, moved: false };
   }
@@ -205,26 +205,22 @@ function Sheet({
         }}
       >
         <Preview item={item} large />
-        <label
-          className="pt-pick"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <input
-            type="checkbox"
-            checked={checked}
-            disabled={disabled}
-            aria-label={`Select ${item.name} to print`}
-            onChange={(e) => onCheck(e.target.checked)}
-          />
-          <Check size={12} strokeWidth={2.8} />
-        </label>
         {tuned && (
           <span className="pt-tuned" title="Print tone adjustments active">
             <Sun size={11} /> Tuned
           </span>
         )}
       </div>
+      <label className="pt-pick">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          aria-label={`Select ${item.name} to print`}
+          onChange={(e) => onCheck(e.target.checked)}
+        />
+        <Check size={12} strokeWidth={2.8} />
+      </label>
       {setup.copies > 1 && <b className="pt-count">×{setup.copies}</b>}
       <figcaption>
         <span className="pt-name" title={item.name}>
@@ -331,7 +327,17 @@ export function PrintTray({
     });
     say("Applied print tone settings to all photos in tray.");
   };
-  useEffect(() => localStorage.setItem(SETUPS, JSON.stringify(saved)), [saved]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETUPS, JSON.stringify(saved));
+    } catch {
+      /* ignore quota / private-mode storage errors */
+    }
+  }, [saved]);
+  useEffect(() => () => {
+    stop.current = true;
+    document.querySelectorAll(".pt-ghost").forEach((el) => el.remove());
+  }, []);
 
   const batchPages = batch.reduce((n, i) => n + of(i.id).copies, 0);
   const waiting = run?.sent.filter((s) => !s.out) ?? [];
@@ -405,6 +411,10 @@ export function PrintTray({
             api.print({ id: item.id, ...s }, printer!.name, saved.fine),
             feed(item.id),
           ]);
+          if (stop.current) {
+            void api.printCancel([job]).catch(() => {});
+            break;
+          }
           setRun((r) => r && { ...r, sent: [...r.sent, { item, job, out: false, setup: s }] });
         }
       } catch (e) {
@@ -447,7 +457,7 @@ export function PrintTray({
   const out = run?.sent.filter((s) => s.out) ?? [];
   const finished = !!run && !run.sending && !waiting.length;
   const shortPrinter = (name: string) => {
-    const clean = name.replaceAll("_", "-").replace(/^Brother-/i, "").toUpperCase();
+    const clean = name.replaceAll("_", "-").replace(/^(Brother|Canon|Epson|HP)-/i, "").toUpperCase();
     return clean.slice(0, 14);
   };
   const screenLine = run
@@ -476,11 +486,12 @@ export function PrintTray({
           <div className="pt-bar-left">
             <button
               className="pt-pill"
+              disabled={items.length === 0}
               onClick={() =>
-                setPicked(selectedIds.length === items.length ? [] : items.map((i) => i.id))
+                setPicked(items.length > 0 && selectedIds.length === items.length ? [] : items.map((i) => i.id))
               }
             >
-              {selectedIds.length === items.length ? "Deselect all" : "Select all"}
+              {items.length > 0 && selectedIds.length === items.length ? "Deselect all" : "Select all"}
             </button>
             {selectedIds.length > 0 && (
               <span className="pt-sel-count">{selectedIds.length} selected</span>
@@ -735,16 +746,16 @@ export function PrintTray({
               </label>
               <label>
                 <span>
-                  Highlights
-                  <b>{activeSetup.highlights > 0 ? `+${activeSetup.highlights}` : activeSetup.highlights}%</b>
+                  Highlight recovery
+                  <b>{Math.min(0, activeSetup.highlights)}%</b>
                 </span>
                 <input
                   type="range"
                   min={-100}
-                  max={100}
+                  max={0}
                   step={2}
                   disabled={busy}
-                  value={activeSetup.highlights}
+                  value={Math.min(0, activeSetup.highlights)}
                   onChange={(e) => change(activeItem.id, { highlights: Number(e.target.value) })}
                 />
               </label>

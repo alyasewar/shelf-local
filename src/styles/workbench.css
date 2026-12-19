@@ -1274,6 +1274,7 @@ kbd {
   padding: 0 14px;
   border-radius: 999px;
   background: #fff;
+  color: #0f1116;
   font-weight: 600;
   font-size: 13px;
 }
@@ -1488,10 +1489,10 @@ kbd {
 }
 .sh-bulk .hot {
   background: var(--accent);
-  color: #121516;
+  color: #ffffff;
 }
 .sh-bulk .hot:hover:not(:disabled) {
-  background: #ff6d38 !important;
+  background: var(--accent-hi) !important;
 }
 .sh-bulk-sep {
   width: 1px;
@@ -1767,7 +1768,9 @@ kbd {
 .wb-advanced pre {
   padding: 14px;
   border-radius: 12px;
-  background: var(--ink);
+  background: #0b0d12;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
   color: #e8e8ec;
   font-size: 12px;
   white-space: pre-wrap;

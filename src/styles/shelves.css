@@ -427,6 +427,8 @@ h1, h2, h3, h4 { letter-spacing: -0.025em; }
 .sv-board .sv-tick { position: absolute; left: 6px; top: 6px; opacity: 0; }
 .sv-board article:hover .sv-tick, .sv-board .selected .sv-tick, .sv-board .sv-tick:has(:focus-visible) { opacity: 1; }
 .sv-board .focused .sh-preview, .sv-board .selected .sh-preview { box-shadow: 0 0 0 2.5px var(--accent); }
+.sv-board .held { position: relative; z-index: 10; pointer-events: none; opacity: 0.92; box-shadow: var(--shadow-lg); }
+.sv-board.dragging { cursor: grabbing; }
 
 /* ---------- focused darkroom inspector (right pane) ---------- */
 .sh-inspector { top: 0; right: 0; bottom: 0; width: 388px; box-shadow: none; }

@@ -96,12 +96,15 @@ const pending: {
   signal: AbortSignal;
 }[] = [];
 let active = 0;
-const MAX_CONCURRENT = 4;
+const MAX_CONCURRENT = 2;
 let visible = true;
 export function setPreviewVisible(value: boolean) {
   visible = value;
-  void invoke("work_visible", { visible: value }).catch(() => {});
-  if (value) void drain();
+  invoke("work_visible", { visible: value })
+    .catch(() => {})
+    .finally(() => {
+      if (visible) drain();
+    });
 }
 function drain() {
   if (!visible) return;
@@ -118,7 +121,12 @@ function drain() {
           if (!task.signal.aborted) task.resolve(convertFileSrc(path));
         },
         (e) => {
-          if (!task.signal.aborted) task.reject(e);
+          if (task.signal.aborted) return;
+          if (!visible || String(e).toLowerCase().includes("paused while window is hidden")) {
+            pending.unshift(task);
+            return;
+          }
+          task.reject(e);
         },
       )
       .finally(() => {
@@ -134,6 +142,11 @@ export function preview(
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const task = { id, large, signal, resolve, reject };
+    const onAbort = () => {
+      const idx = pending.indexOf(task);
+      if (idx >= 0) pending.splice(idx, 1);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
     if (large) pending.unshift(task);
     else pending.push(task);
     void drain();

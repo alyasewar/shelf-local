@@ -1492,9 +1492,11 @@ fn print_sheet(sheet: Sheet, printer: &str, fine: bool) -> Result<String, String
         return Err("Only photos can be printed".into());
     }
     validate(&lib, &asset)?;
+    static PRINT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = PRINT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = app_db_path()?.parent().unwrap().join("printing");
     fs::create_dir_all(&dir).map_err(err)?;
-    let page = dir.join(format!("{}-{}.jpg", std::process::id(), sheet.id));
+    let page = dir.join(format!("{}-{}-{}.jpg", std::process::id(), seq, sheet.id));
     let file = page.to_string_lossy().to_string();
     // 450 dots an inch at Normal, 600 at Fine.
     let (w, h) = if fine {
@@ -1506,9 +1508,11 @@ fn print_sheet(sheet: Sheet, printer: &str, fine: bool) -> Result<String, String
         let safe = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
         format!("{safe:.3}")
     };
+    let x = clamp(sheet.x, 0.0, 1.0);
+    let y = clamp(sheet.y, 0.0, 1.0);
     let exposure = clamp(sheet.exposure, -1.0, 1.5);
     let shadows = clamp(sheet.shadows, 0.0, 100.0);
-    let highlights = clamp(sheet.highlights, -100.0, 100.0);
+    let highlights = clamp(sheet.highlights, -100.0, 0.0);
     let contrast = clamp(sheet.contrast, -30.0, 40.0);
     let warmth = clamp(sheet.warmth, -30.0, 30.0);
     let result = native(&[
@@ -1517,8 +1521,8 @@ fn print_sheet(sheet: Sheet, printer: &str, fine: bool) -> Result<String, String
         &file,
         w,
         h,
-        &sheet.x.to_string(),
-        &sheet.y.to_string(),
+        &x,
+        &y,
         if sheet.whole { "whole" } else { "fill" },
         &exposure,
         &shadows,

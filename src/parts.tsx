@@ -82,12 +82,16 @@ export function Preview({
     const el = ref.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    if (rect.bottom >= -240 && rect.top <= window.innerHeight + 240) {
+    if (rect.width > 0 && rect.height > 0 && rect.bottom >= -240 && rect.top <= window.innerHeight + 240) {
       setVisible(true);
+      return;
     }
     const observer = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) setVisible(true);
+        if (e.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
       },
       { rootMargin: "240px" },
     );

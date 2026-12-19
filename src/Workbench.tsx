@@ -689,15 +689,18 @@ export function Workbench() {
   useEffect(() => {
     localStorage.setItem(STORE, JSON.stringify({ view, layout, filter }));
   }, [view, layout, filter]);
+  const autoInspected = useRef(false);
   useEffect(() => {
     setPlayback("");
   }, [focus]);
   useEffect(() => {
+    if (autoInspected.current) return;
     const qs = new URLSearchParams(window.location.search);
-    if (qs.get("inspect") === "1" && focus === null && items.length > 0) {
+    if (qs.get("inspect") === "1" && items.length > 0) {
+      autoInspected.current = true;
       setFocus(items[0].id);
     }
-  }, [items, focus]);
+  }, [items]);
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let live = true;
@@ -732,8 +735,13 @@ export function Workbench() {
   }, [jobStamp, client]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (operationResults) { setOperationResults(null); return; }
+        if (manifest) { setManifest(null); return; }
+        if (drives) { setDrives(false); return; }
+      }
       if (
-        view === "triage" ||
+        view !== "library" && view !== "space" ||
         advanced ||
         manifest ||
         operationResults ||
@@ -1125,6 +1133,11 @@ export function Workbench() {
             </button>
           ))}
           <div className="sh-foot-wrap">
+            <button className="sh-foot-trigger" onClick={() => setDrives(true)}>
+              <HardDrive size={14} />
+              <span>Drives &amp; jobs</span>
+              <small>Safe</small>
+            </button>
             <div className="sh-foot-pop" role="menu" aria-label="Drives and tools">
               <button role="menuitem" onClick={() => setDrives(true)}>
                 <HardDrive size={14} /> Drives &amp; jobs
@@ -1136,11 +1149,6 @@ export function Workbench() {
                 <span className="sh-ok" /> Originals stay untouched
               </div>
             </div>
-            <button className="sh-foot-trigger" onClick={() => setDrives(true)}>
-              <HardDrive size={14} />
-              <span>Drives &amp; jobs</span>
-              <small>Safe</small>
-            </button>
           </div>
         </div>
       </aside>
